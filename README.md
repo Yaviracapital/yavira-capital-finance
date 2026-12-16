@@ -35,7 +35,10 @@ npm run build
 npm run e2e:smoke        # real-browser test of the main flow against the emulators (needs Java + Chromium)
 ```
 
-## Setting up a Yavira Firebase project (once)
+## Going live
+Follow **`docs/SETUP_GUIDE.md`** (Firebase project, rules, first admin, Vercel, live checklist). `npm run check:setup` verifies the project read-only.
+
+## Setting up a Yavira Firebase project (once) — short version
 1. Create a **new** Firebase project (never reuse another business's); enable Firestore and Authentication → Email/Password.
 2. Copy the web-app config into `.env.local` (see `.env.example`) and into Vercel project env vars.
 3. Deploy rules: `firebase deploy --only firestore:rules,firestore:indexes --project <project-id>`.

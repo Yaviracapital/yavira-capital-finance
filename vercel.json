@@ -32,5 +32,8 @@
     "api/command.js": {
       "maxDuration": 30
     }
-  }
+  },
+  "regions": [
+    "bom1"
+  ]
 }

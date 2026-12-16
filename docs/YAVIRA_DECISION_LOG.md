@@ -130,6 +130,7 @@ Decided on 2026-12-16 by accepting the recommended defaults: B-1 flat interest a
 | Date | Change | By |
 |---|---|---|
 | 2026-12-16 | Log created; all items OPEN | Claude (audit) |
+| 2026-12-16 | Setup guide written; Firebase/Vercel creation waits on the owner's accounts (H-1: Yavira's own Vercel account/team) | Claude |
 | 2026-12-16 | D-8 decided (owner drawings + reversal of manual entries); D-10 raised (drawings vs minimum reserve) | Claude, on owner instruction |
 | 2026-12-16 | Phase 2c: D-8 raised (owner drawings / correcting manual entries), D-9 starter categories recorded | Claude |
 | 2026-12-16 | Owner confirmed A-2: same owner runs IM and Yavira, reuse permitted | Claude, on owner instruction |
