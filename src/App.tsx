@@ -19,6 +19,12 @@ import { UsersPage } from './pages/users/UsersPage'
 import { UserCreatePage } from './pages/users/UserCreatePage'
 import { UserEditPage } from './pages/users/UserEditPage'
 import { AuditLogPage } from './pages/auditlogs/AuditLogPage'
+import { ReportsIndexPage } from './pages/reports/ReportsIndexPage'
+import { LoansReportPage, OutstandingReportPage, CustomersReportPage } from './pages/reports/LoanReports'
+import { DuesReportPage } from './pages/reports/DuesReportPage'
+import { PaymentsReportPage } from './pages/reports/PaymentsReportPage'
+import { CollectionSummaryPage } from './pages/reports/CollectionSummaryPage'
+import { ExpensesReportPage } from './pages/reports/ExpensesReportPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { NotConfiguredPage } from './pages/NotConfiguredPage'
 import { isFirebaseConfigured, missingFirebaseConfig } from './lib/firebaseClient'
@@ -47,6 +53,14 @@ export default function App() {
             <Route path="/users" element={<RequireRole module="users"><UsersPage /></RequireRole>} />
             <Route path="/users/new" element={<RequireRole module="users" action="create"><UserCreatePage /></RequireRole>} />
             <Route path="/users/:id" element={<RequireRole module="users" action="update"><UserEditPage /></RequireRole>} />
+            <Route path="/reports" element={<RequireRole module="reports"><ReportsIndexPage /></RequireRole>} />
+            <Route path="/reports/collection-summary" element={<RequireRole module="reports"><CollectionSummaryPage /></RequireRole>} />
+            <Route path="/reports/payments" element={<RequireRole module="reports"><PaymentsReportPage /></RequireRole>} />
+            <Route path="/reports/dues" element={<RequireRole module="reports"><DuesReportPage /></RequireRole>} />
+            <Route path="/reports/loans" element={<RequireRole module="reports"><LoansReportPage /></RequireRole>} />
+            <Route path="/reports/outstanding" element={<RequireRole module="reports"><OutstandingReportPage /></RequireRole>} />
+            <Route path="/reports/customers" element={<RequireRole module="reports"><CustomersReportPage /></RequireRole>} />
+            <Route path="/reports/expenses" element={<RequireRole module="reports"><ExpensesReportPage /></RequireRole>} />
             <Route path="/audit-logs" element={<RequireRole module="auditLogs"><AuditLogPage /></RequireRole>} />
             <Route path="/cash-ledger" element={<RequireRole module="capitalLedger"><CashLedgerPage /></RequireRole>} />
             <Route path="/receipts/:collectionId" element={<RequireRole module="receipts"><ReceiptPage /></RequireRole>} />

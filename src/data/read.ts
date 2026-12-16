@@ -125,3 +125,19 @@ export async function listAuditLogs(fromIso: string, toIso: string, max = 500): 
   const snap = await getDocs(query(collection(getDb(), 'audit_logs'), where('created_at', '>=', fromIso), where('created_at', '<', toIso), orderBy('created_at', 'desc'), limit(max)))
   return snap.docs.map((d) => withId<AuditLogRow>(d))
 }
+
+/** Installments (any status) due within a date range, across all loans. */
+export async function listInstallmentsDueBetween(from: string, to: string): Promise<LoanInstallmentRow[]> {
+  const snap = await getDocs(query(collection(getDb(), 'loan_installments'), where('due_date', '>=', from), where('due_date', '<=', to)))
+  return snap.docs.map((d) => withId<LoanInstallmentRow>(d))
+}
+
+/** Live payments applied to any of these installments (queried in chunks of 30, Firestore's `in` limit). */
+export async function listCollectionsForInstallments(installmentIds: string[]): Promise<CollectionRow[]> {
+  const out: CollectionRow[] = []
+  for (let i = 0; i < installmentIds.length; i += 30) {
+    const snap = await getDocs(query(collection(getDb(), 'collections'), where('installment_id', 'in', installmentIds.slice(i, i + 30))))
+    out.push(...snap.docs.map((d) => withId<CollectionRow>(d)))
+  }
+  return live(out)
+}

@@ -60,7 +60,8 @@ export function LoanDetailPage() {
         subtitle={customer ? `${customer.name} · ${customer.mobile}` : undefined}
         actions={<>
           <StatusBadge status={status} />
-          {can(role, 'loans', 'delete') && <button type="button" className="secondary" onClick={() => void removeLoan()}>Delete loan</button>}
+          <button type="button" className="secondary no-print" onClick={() => window.print()}>Print schedule</button>
+          {can(role, 'loans', 'delete') && <button type="button" className="secondary no-print" onClick={() => void removeLoan()}>Delete loan</button>}
         </>}
       />
       <ErrorNote message={actionError} />
@@ -83,7 +84,7 @@ export function LoanDetailPage() {
               <tr key={i.id} className={late ? 'row-late' : undefined}>
                 <td>{i.installment_number}</td><td>{formatDateDMY(i.due_date)}</td><td><Money value={i.installment_amount} /></td><td><Money value={i.amount_paid} /></td><td><Money value={i.remaining_amount} /></td>
                 <td><StatusBadge status={i.status} />{late && <span className="badge badge-bad">overdue</span>}</td>
-                <td>{i.status !== 'paid' && can(role, 'collections', 'create') && status !== 'closed' && <button type="button" onClick={() => setPaying(i)}>Record payment</button>}</td>
+                <td className="no-print">{i.status !== 'paid' && can(role, 'collections', 'create') && status !== 'closed' && <button type="button" onClick={() => setPaying(i)}>Record payment</button>}</td>
               </tr>
             )
           })}

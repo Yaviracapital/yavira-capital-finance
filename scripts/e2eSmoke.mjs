@@ -2,6 +2,7 @@
 // Real-browser smoke test of the main money flow through the actual UI, against the Firebase emulators.
 // Run:  npm run e2e:smoke      (needs Java for the emulators and a Chromium; not part of CI)
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
@@ -218,6 +219,43 @@ try {
   await s2.goto(`${BASE}/audit-logs`)
   await s2.waitForSelector('text=Not allowed')
   check('Staff cannot open the audit log', true)
+
+  // 10. Reports and exports
+  await m.goto(`${BASE}/reports`)
+  await m.waitForSelector('h1:has-text("Reports")')
+  check('Reports index lists the 7 reports', (await m.locator('a.report-card').count()) === 7)
+  await m.goto(`${BASE}/reports/loans`)
+  await m.waitForSelector('td:has-text("LOAN-000001")')
+  check('Loans report shows the loan with outstanding 36,000', (await m.textContent('tr:has-text("LOAN-000001")')).includes('36,000.00'))
+  const [download] = await Promise.all([m.waitForEvent('download'), m.click('button:has-text("Download Excel")')])
+  const bytes = readFileSync(await download.path())
+  const asText = bytes.toString('latin1')
+  check('Excel download is a real .xlsx (zip) containing the loan code and the outstanding as a number', bytes.slice(0, 2).toString() === 'PK' && download.suggestedFilename().endsWith('.xlsx') && asText.includes('LOAN-000001') && asText.includes('36000'), download.suggestedFilename())
+  await m.goto(`${BASE}/reports/outstanding`)
+  await m.waitForSelector('td:has-text("LOAN-000001")')
+  check('Outstanding report lists the loan', true)
+  await m.goto(`${BASE}/reports/dues`)
+  await m.waitForSelector('td:has-text("Smoke Customer")')
+  check('Dues report (today) lists the installment due today: 10,000', (await m.textContent('tr:has-text("Smoke Customer")')).includes('10,000.00'))
+  await m.selectOption('#view', 'overdue')
+  await m.waitForSelector('text=Nothing is overdue')
+  check('Overdue view is empty when nothing is past due', true)
+  await m.goto(`${BASE}/reports/payments`)
+  await m.waitForSelector('text=No payments in this period')
+  check('Payments report excludes the reversed payment', true)
+  await m.goto(`${BASE}/reports/collection-summary`)
+  await m.waitForSelector('text=Scheduled')
+  await m.waitForSelector('text=Customers to follow up')
+  check('Collection summary shows this month\'s scheduled amount and the customer to follow up', (await m.textContent('body')).includes('10,000.00') && (await m.textContent('body')).includes('Smoke Customer'))
+  await m.goto(`${BASE}/reports/expenses`)
+  await m.waitForSelector('td:has-text("Smoke rent")')
+  check('Expenses report shows the Staff expense and its category total', (await m.textContent('body')).includes('2,500.00') && (await m.textContent('body')).includes('Office Rent'))
+  await m.goto(`${BASE}/reports/customers`)
+  await m.waitForSelector('td:has-text("Smoke Customer")')
+  check('Customers report shows the customer with 1 loan', (await m.textContent('tr:has-text("Smoke Customer")')).includes('36,000.00'))
+  await s2.goto(`${BASE}/reports/loans`)
+  await s2.waitForSelector('td:has-text("LOAN-000001")')
+  check('Staff can open reports', true)
 } catch (e) {
   check('smoke run completed without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
 } finally {

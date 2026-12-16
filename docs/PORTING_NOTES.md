@@ -61,6 +61,13 @@ drops out of the Daily Ledger (IM had no such check). Pinned by the "closing equ
 * **Money normalisation:** the server's shared money validator returns the canonical 2-decimal string, so an amount typed as `4000` is stored as `4000.00` in payments, receipts, the ledger and the audit log (found by the browser test; pinned by an emulator test).
 * **Audit coverage guard:** `audit.emulator.test.ts` runs every command and fails if any writes no audit entry, or if a new command is added without being covered. The audit log is written by the server in the same transaction as each change (IM's was written by the browser and could be skipped or forged).
 
+## Reports
+Reports are built from the ported engines (`collectionReportEngine`, `collectionCalendarEngine`) plus `src/domain/reportRows.ts`. Loan, outstanding, customer and dues figures read only OPEN installments:
+outstanding = Σ remaining amounts of unpaid/partial installments, which equals total repayment minus collections (a test pins the equivalence with `calculateOutstanding`), so the cost follows
+what is still owed, not all history. `utils/tableExport.ts` (Excel writer, print-to-PDF) is byte-identical to IM's. Excel cells for money are numbers (so Excel can sum them); the app never does arithmetic on them.
+IM's separate Daily/Monthly collection, Today's Due and Overdue pages are consolidated into Payments received, Collection summary and Dues/Overdue with date filters. Capital/partner reports are not ported (no investors).
+The PDF button uses the browser's print-to-PDF; it was not exercised by the automated browser test (the Excel download was).
+
 ## Not ported (by decision) — do not re-add without a new decision
 Partners, partner portal, partner capital transactions, interest rate configs/policies/settlements, legacy investor ledger, broker commission,
 loan consolidation (+ conversion/relabel scripts), Renumber Codes, one-off backfill/cleanup/repair tools, local (localStorage) mode, `settings` scaffolding (to be built properly), `supabase/`.

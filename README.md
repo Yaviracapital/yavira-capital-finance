@@ -12,11 +12,12 @@ IM Enterprises Finance reference (see `docs/PORTING_NOTES.md`).
 Done (tested): server command layer (customers, loans, collections, reversals, deletions, expenses, categories, manual cash entries, minimum reserve)
 with audit log, ledger, receipt numbers and counters written in one transaction; read-only Firestore rules (browsers cannot write business data);
 screens for customers, loans (schedule preview/edit/confirm), payments, receipts, collections-by-day, expenses, the cash ledger (Business Cash, low-cash
-warning, Daily Ledger, owner-capital and other manual entries) and the dashboard; a real-browser smoke test (36 checks) of the main flow.
+warning, Daily Ledger, owner-capital and other manual entries) and the dashboard; a real-browser smoke test (47 checks) of the main flow.
 Proven by test: the Daily Ledger's closing balance always equals Business Cash after any mix of loans, payments, reversals, expense edits/deletes and manual entries.
 User management is built (create with a one-time code, edit, disable, reset password, delete, last-admin protection).
 The audit-log screen is built (filter by dates, area, person and text; plain-language entries; before/after details), and a test proves every state-changing command writes an audit entry.
-Still to build: reports and exports, schedule correction after a loan is active, penalties, WhatsApp share buttons for payments and due lists. Owner drawings and DB_Admin reversal of manual cash entries are built (D-8). Open: D-10 (may a drawing breach the minimum reserve? currently refused).
+Seven reports are built, each downloadable as Excel or PDF: collection summary (monthly, by payment mode, with the follow-up list), payments received, dues and overdue, loans, outstanding balances, customers and expenses. A loan's schedule can be printed from its page.
+Still to build: schedule correction after a loan is active, penalties, WhatsApp share buttons for payments and due lists, Excel export of the cash ledger, settings page. Owner drawings and DB_Admin reversal of manual cash entries are built (D-8). Open: D-10 (may a drawing breach the minimum reserve? currently refused).
 
 ## Architecture in one paragraph
 Browsers **read** Firestore directly (role-based rules) and **write only through** `POST /api/command` (`src/server/*`, bundled to `api/command.js`).
