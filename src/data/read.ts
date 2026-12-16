@@ -2,7 +2,7 @@
 // Single-field filters only, so no composite indexes are needed; sorting is done in memory.
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import { getDb } from '../lib/firebaseClient'
-import type { ScheduleRevisionRow, AuditLogRow, ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
+import type { BusinessProfileRow, ScheduleRevisionRow, AuditLogRow, ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
 
 const live = <T extends { deleted_at?: string | null }>(rows: T[]) => rows.filter((r) => !r.deleted_at)
 const withId = <T>(d: { id: string; data: () => unknown }) => ({ id: d.id, ...(d.data() as object) }) as T
@@ -146,4 +146,10 @@ export async function listCollectionsForInstallments(installmentIds: string[]): 
 export async function listRevisions(loanId: string): Promise<ScheduleRevisionRow[]> {
   const snap = await getDocs(query(collection(getDb(), 'schedule_revisions'), where('loan_id', '==', loanId)))
   return snap.docs.map((d) => withId<ScheduleRevisionRow>(d)).sort((a, b) => b.version - a.version)
+}
+
+/** The receipt details, or undefined until the owner has saved them. */
+export async function getBusinessProfile(): Promise<BusinessProfileRow | undefined> {
+  const snap = await getDoc(doc(getDb(), 'settings', 'business'))
+  return snap.exists() ? withId<BusinessProfileRow>(snap) : undefined
 }

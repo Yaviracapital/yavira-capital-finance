@@ -300,3 +300,14 @@ export interface ScheduleRevisionRow {
   request_id?: string
   created_at: string
 }
+
+/** `settings/business`: the details printed on receipts. Editable by DB_Admin only; falls back to the brand name when absent. */
+export interface BusinessProfileRow {
+  id: string
+  display_name: string
+  address: string
+  phone: string
+  receipt_footer: string
+  updated_at: string
+  updated_by: string
+}

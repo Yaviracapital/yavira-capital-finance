@@ -65,6 +65,8 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
     }
     case 'capital_pools':
       return { title: `Changed the minimum cash reserve to ${money(n, 'minimum_reserve')}`.trim(), link: null }
+    case 'settings':
+      return { title: 'Changed the business details printed on receipts', link: '/settings' }
     case 'profiles': {
       const who = pick(n ?? o, 'full_name') ? `${pick(n ?? o, 'full_name')} (${pick(n ?? o, 'username') ?? ''})` : 'a user'
       if (n && n.password_reset === true) return { title: 'Reset a user\'s password', link: id ? `/users/${id}` : null }

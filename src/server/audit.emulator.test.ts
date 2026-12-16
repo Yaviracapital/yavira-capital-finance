@@ -61,6 +61,7 @@ describe('every state-changing command writes an audit entry', () => {
     const entry = await run<{ id: string }>('recordManualLedgerEntry', 'capital_transactions', { requestId: rid(), kind: 'owner_capital', date: '2027-02-01', amount: '1000.00', description: 'opening capital' })
     await run('reverseManualLedgerEntry', 'capital_transactions', { entryId: entry.id, reason: 'entered twice' })
     await run('setMinimumReserve', 'capital_pools', { minimumReserve: '100.00' })
+    await run('updateBusinessProfile', 'settings', { requestId: rid(), displayName: 'Yavira Capital', address: '12 Market Road', phone: '9876543210', receiptFooter: '' })
 
     const created = await run<{ profile: { id: string } }>('createUser', 'profiles', { requestId: rid(), username: 'helper1', fullName: 'Helper', role: 'Staff' })
     await run('updateUser', 'profiles', { userId: created.profile.id, fullName: 'Helper Two', role: 'Staff', active: true })
