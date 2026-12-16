@@ -283,6 +283,36 @@ try {
   const [ledgerDl] = await Promise.all([m.waitForEvent('download'), m.click('button:has-text("Download Excel")')])
   const ledgerBytes = readFileSync(await ledgerDl.path()).toString('latin1')
   check('Cash ledger downloads as Excel with its columns', ledgerDl.suggestedFilename().endsWith('.xlsx') && ledgerBytes.includes('Owner drawings') && ledgerBytes.includes('Closing'), ledgerDl.suggestedFilename())
+
+  // 12. Schedule correction (Manager+), with history
+  await m.goto(loanUrl)
+  await m.waitForSelector('h1:has-text("LOAN-000001")')
+  check('Staff has no "Correct schedule" button', (await s2.locator('a:has-text("Correct schedule")').count()) === 0)
+  await m.click('a:has-text("Correct schedule")')
+  await m.waitForSelector('h1:has-text("Correct schedule")')
+  const dateInputs = m.locator('input[type="date"]')
+  const lastIdx = (await dateInputs.count()) - 1
+  const oldDate = await dateInputs.nth(lastIdx).inputValue()
+  const newDate = new Date(Date.parse(oldDate + 'T00:00:00Z') + 5 * 86400000).toISOString().slice(0, 10)
+  check('Paid / part-paid installments are shown as fixed, not editable', (await m.textContent('body')).includes('Fixed'))
+  await dateInputs.nth(lastIdx).fill(newDate)
+  await m.fill('#reason', 'Customer asked for five more days on the last installment')
+  check('A change that keeps the total shows no difference', !(await m.textContent('body')).includes('difference'))
+  await m.fill(`input[aria-label="Amount ${lastIdx + 1}"]`, '1')
+  await m.waitForSelector('text=difference')
+  check('Breaking the total disables Save and shows the difference', await m.locator('button:has-text("Save corrected schedule")').isDisabled())
+  // restore the amount from the page's own installment value
+  await m.reload()
+  await m.waitForSelector('h1:has-text("Correct schedule")')
+  await m.locator('input[type="date"]').nth(lastIdx).fill(newDate)
+  await m.fill('#reason', 'Customer asked for five more days on the last installment')
+  await m.click('button:has-text("Save corrected schedule")')
+  await m.waitForSelector('h2:has-text("Schedule history")')
+  const histText = await m.textContent('body')
+  check('Saved: loan page shows schedule history with the reason', histText.includes('v2') && histText.includes('five more days'))
+  await s2.goto(loanUrl)
+  await s2.waitForSelector('h1:has-text("LOAN-000001")')
+  check('Staff does not see the schedule history', (await s2.locator('h2:has-text("Schedule history")').count()) === 0)
 } catch (e) {
   check('smoke run completed without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
 } finally {

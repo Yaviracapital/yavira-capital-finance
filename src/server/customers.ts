@@ -1,6 +1,6 @@
 import type { CustomerRow } from '../types/database.types'
 import { BUSINESS } from '../config/business'
-import { formatCode, reserveCounter, writeAudit, CommandError, asObject, reqStr, str, requestId, requireRole, type Actor, type ServerContext } from './core'
+import { formatCode, reserveCounter, auditId, writeAudit, CommandError, asObject, reqStr, str, requestId, requireRole, type Actor, type ServerContext } from './core'
 
 
 function customerFields(input: Record<string, unknown>) {
@@ -73,7 +73,7 @@ export async function updateCustomer(ctx: ServerContext, actor: Actor, rawInput:
     if (!before || before.deleted_at) throw new CommandError('Customer not found.', 404)
     const after = { ...before, ...fields, updated_at: ctx.now().toISOString() }
     tx.set(ref, after)
-    writeAudit(tx, ctx, `aud_upd_${id}_${ctx.now().getTime()}`, actor, 'update', 'customers', id, { id, ...before }, { id, ...after })
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_${id}`), actor, 'update', 'customers', id, { id, ...before }, { id, ...after })
     return { id, ...after } as CustomerRow
   })
 }

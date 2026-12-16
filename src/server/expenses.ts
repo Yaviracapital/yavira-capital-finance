@@ -2,7 +2,7 @@ import type { CapitalTransactionRow, ExpenseCategoryRow, ExpenseRow, PaymentMode
 import { BUSINESS } from '../config/business'
 import { directionForCapitalTransactionType } from '../engine/capitalEngine'
 import { loadOrPlanPool } from './pool'
-import { CommandError, asObject, isoDate, money, reqStr, requestId, requireRole, str, writeAudit, type Actor, type ServerContext } from './core'
+import { CommandError, asObject, isoDate, money, reqStr, requestId, requireRole, str, auditId, writeAudit, type Actor, type ServerContext } from './core'
 
 const PAYMENT_MODES: readonly PaymentMode[] = ['cash', 'cheque', 'upi', 'online', 'bank_transfer', 'rtgs', 'other']
 
@@ -89,7 +89,7 @@ export async function updateExpense(ctx: ServerContext, actor: Actor, rawInput: 
       tx.set(ctx.db.collection('capital_transactions').doc(`expr_${id}_${before.ledger_version}`), ledgerEntry(pool.id, 'business_expense_reversal', before.expense_date, before.amount, id, actor, now, 'Expense edited: previous amount/date reversed'))
       tx.set(ctx.db.collection('capital_transactions').doc(`exp_${id}_${version}`), ledgerEntry(pool.id, 'business_expense', fields.expense_date, fields.amount, id, actor, now, 'Expense edited: new amount/date posted'))
     }
-    writeAudit(tx, ctx, `aud_upd_${id}_v${version}_${ctx.now().getTime()}`, actor, 'update', 'expenses', id, before, after)
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_${id}_v${version}`), actor, 'update', 'expenses', id, before, after)
     return after
   })
 }
@@ -149,7 +149,7 @@ export async function updateExpenseCategory(ctx: ServerContext, actor: Actor, ra
     if (name && all.docs.some((d) => d.id !== id && String(d.data().name).toLowerCase() === name.toLowerCase())) throw new CommandError('A category with this name already exists.', 409)
     const after: ExpenseCategoryRow = { ...before, name: name ?? before.name, active: active ?? before.active }
     tx.set(ref, strip(after))
-    writeAudit(tx, ctx, `aud_upd_${id}_${ctx.now().getTime()}`, actor, 'update', 'expense_categories', id, before, after)
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_${id}`), actor, 'update', 'expense_categories', id, before, after)
     return after
   })
 }

@@ -7,6 +7,7 @@ import { createLoan, deleteLoan } from './loans'
 import { recordCollection, reverseCollection } from './collections'
 import { createExpense, createExpenseCategory, deleteExpense, seedDefaultExpenseCategories, updateExpense, updateExpenseCategory } from './expenses'
 import { setInstallmentPenalty } from './installments'
+import { correctLoanSchedule } from './schedule'
 import { createUser, deleteUser, resetUserPassword, updateUser } from './users'
 import { recordManualLedgerEntry, reverseManualLedgerEntry, setMinimumReserve } from './ledger'
 
@@ -35,6 +36,7 @@ export const COMMANDS: Record<string, Handler> = {
   resetUserPassword,
   deleteUser,
   setInstallmentPenalty,
+  correctLoanSchedule,
 }
 
 export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown): Promise<unknown> {

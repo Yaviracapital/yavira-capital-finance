@@ -25,6 +25,9 @@ function getAdmin() {
   return { db: getFirestore(app), auth: getAuth(app) };
 }
 
+// src/server/core.ts
+import { randomBytes } from "node:crypto";
+
 // src/config/business.ts
 var BUSINESS = {
   /** B-1: interest is a flat amount typed per loan; there is no rate-based pricing. */
@@ -342,8 +345,11 @@ async function reserveCounter(tx, db, name) {
   const value = (snap.data()?.value ?? 0) + 1;
   return { value, commit: () => tx.set(ref, { value }) };
 }
+function auditId(ctx, prefix) {
+  return `${prefix}_${ctx.now().getTime()}_${randomBytes(4).toString("hex")}`;
+}
 function writeAudit(tx, ctx, id, actor, action, module, recordId, oldData, newData) {
-  tx.set(ctx.db.collection("audit_logs").doc(id), {
+  tx.create(ctx.db.collection("audit_logs").doc(id), {
     user_id: actor.uid,
     action,
     module,
@@ -422,7 +428,7 @@ async function updateCustomer(ctx, actor, rawInput) {
     if (!before || before.deleted_at) throw new CommandError("Customer not found.", 404);
     const after = { ...before, ...fields, updated_at: ctx.now().toISOString() };
     tx.set(ref, after);
-    writeAudit(tx, ctx, `aud_upd_${id}_${ctx.now().getTime()}`, actor, "update", "customers", id, { id, ...before }, { id, ...after });
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_${id}`), actor, "update", "customers", id, { id, ...before }, { id, ...after });
     return { id, ...after };
   });
 }
@@ -608,6 +614,62 @@ function validateScheduleLines(lines, totalRepayment) {
     }
   }
   return { ok: issues.length === 0, issues, scheduleTotal, totalRepayment: total, difference };
+}
+function splitScheduleAfterEdit(lines, loanAmount, interestAmount, storedLocked) {
+  const ordered = [...lines].sort((a, b) => a.installmentNumber - b.installmentNumber);
+  const lockedLines = ordered.filter((l) => l.locked);
+  const editable = ordered.filter((l) => !l.locked);
+  const lockedByNumber = new Map(storedLocked.map((c) => [c.installmentNumber, c]));
+  let lockedInterest = new Decimal3(0);
+  for (const l of lockedLines) {
+    const stored = lockedByNumber.get(l.installmentNumber);
+    if (!stored || stored.principalComponent === "" || stored.interestComponent === "") {
+      throw new Error(
+        `EMI ${l.installmentNumber} has collections but no stored principal/interest split. Run the Capital Pool backfill first, then retry.`
+      );
+    }
+    lockedInterest = lockedInterest.plus(stored.interestComponent);
+  }
+  const remainingInterest = new Decimal3(interestAmount).minus(lockedInterest);
+  if (remainingInterest.isNegative()) {
+    throw new Error("Interest already allocated to collected instalments exceeds the loan interest; schedule cannot be recomputed.");
+  }
+  const editableSplit = splitInstallmentPrincipalInterest(
+    editable.map((l) => toMoney(l.installmentAmount)),
+    toMoney(remainingInterest)
+  );
+  const editableByNumber = new Map(editable.map((l, i) => [l.installmentNumber, editableSplit[i]]));
+  const result = ordered.map((l) => {
+    if (l.locked) {
+      const stored = lockedByNumber.get(l.installmentNumber);
+      return {
+        installmentNumber: l.installmentNumber,
+        installmentAmount: toMoney(l.installmentAmount),
+        principalComponent: toMoney(stored.principalComponent),
+        interestComponent: toMoney(stored.interestComponent)
+      };
+    }
+    const s = editableByNumber.get(l.installmentNumber);
+    return {
+      installmentNumber: l.installmentNumber,
+      installmentAmount: toMoney(l.installmentAmount),
+      principalComponent: s.principalComponent,
+      interestComponent: s.interestComponent
+    };
+  });
+  if (result.some((r) => new Decimal3(r.principalComponent).isNegative())) {
+    throw new Error("An edited amount is smaller than its share of interest, which would make its principal negative.");
+  }
+  if (sumMoney(result.map((r) => r.interestComponent)) !== toMoney(interestAmount)) {
+    throw new Error("Interest components do not sum to the loan interest after the edit; refusing to continue.");
+  }
+  if (sumMoney(result.map((r) => r.principalComponent)) !== toMoney(loanAmount)) {
+    throw new Error("Principal components do not sum to the loan amount after the edit; refusing to continue.");
+  }
+  return result;
+}
+function isInstallmentLocked(inst) {
+  return inst.status !== "unpaid" || Number(inst.amount_paid) > 0;
 }
 
 // src/domain/loanSchedule.ts
@@ -1077,7 +1139,7 @@ async function updateExpense(ctx, actor, rawInput) {
       tx.set(ctx.db.collection("capital_transactions").doc(`expr_${id}_${before.ledger_version}`), ledgerEntry(pool.id, "business_expense_reversal", before.expense_date, before.amount, id, actor, now, "Expense edited: previous amount/date reversed"));
       tx.set(ctx.db.collection("capital_transactions").doc(`exp_${id}_${version}`), ledgerEntry(pool.id, "business_expense", fields.expense_date, fields.amount, id, actor, now, "Expense edited: new amount/date posted"));
     }
-    writeAudit(tx, ctx, `aud_upd_${id}_v${version}_${ctx.now().getTime()}`, actor, "update", "expenses", id, before, after);
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_${id}_v${version}`), actor, "update", "expenses", id, before, after);
     return after;
   });
 }
@@ -1129,7 +1191,7 @@ async function updateExpenseCategory(ctx, actor, rawInput) {
     if (name && all.docs.some((d) => d.id !== id && String(d.data().name).toLowerCase() === name.toLowerCase())) throw new CommandError("A category with this name already exists.", 409);
     const after = { ...before, name: name ?? before.name, active: active ?? before.active };
     tx.set(ref, strip(after));
-    writeAudit(tx, ctx, `aud_upd_${id}_${ctx.now().getTime()}`, actor, "update", "expense_categories", id, before, after);
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_${id}`), actor, "update", "expense_categories", id, before, after);
     return after;
   });
 }
@@ -1166,8 +1228,138 @@ async function setInstallmentPenalty(ctx, actor, rawInput) {
     const doc = { ...after };
     delete doc.id;
     tx.set(ref, doc);
-    writeAudit(tx, ctx, `aud_pen_${installmentId}_${ctx.now().getTime()}`, actor, "update", "loan_installments", installmentId, { penalty_amount: before.penalty_amount ?? "0.00", loan_id: before.loan_id, installment_number: before.installment_number }, { penalty_amount: penalty, loan_id: before.loan_id, installment_number: before.installment_number });
+    writeAudit(tx, ctx, auditId(ctx, `aud_pen_${installmentId}`), actor, "update", "loan_installments", installmentId, { penalty_amount: before.penalty_amount ?? "0.00", loan_id: before.loan_id, installment_number: before.installment_number }, { penalty_amount: penalty, loan_id: before.loan_id, installment_number: before.installment_number });
     return after;
+  });
+}
+
+// src/server/schedule.ts
+var snapshot = (rows) => rows.map((i) => ({ installment_number: i.installment_number, due_date: i.due_date, installment_amount: i.installment_amount, principal_component: i.principal_component, interest_component: i.interest_component, amount_paid: i.amount_paid }));
+async function correctLoanSchedule(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const loanId = reqStr(input, "loanId", 100);
+  const reason = str(input, "reason", { required: true, max: 300 });
+  if (reason.length < 3) throw new CommandError("Give a reason for the change (at least 3 characters).");
+  const baseVersion = Number(input.baseVersion);
+  if (!Number.isInteger(baseVersion) || baseVersion < 1) throw new CommandError("baseVersion is required.");
+  const reqId = requestId(input);
+  if (!Array.isArray(input.lines)) throw new CommandError("lines must be a list.");
+  if (input.lines.length > BUSINESS.limits.maxInstallments) throw new CommandError(`A schedule can have at most ${BUSINESS.limits.maxInstallments} installments.`);
+  const lines = input.lines.map((raw) => {
+    const l = asObject(raw);
+    return { installmentId: str(l, "installmentId", { max: 140 }), dueDate: isoDate(l, "dueDate"), amount: money(l, "amount") };
+  });
+  const newVersion = baseVersion + 1;
+  return ctx.db.runTransaction(async (tx) => {
+    const loanRef = ctx.db.collection("loans").doc(loanId);
+    const nextRevisionRef = ctx.db.collection("schedule_revisions").doc(`${loanId}_v${newVersion}`);
+    const [loanSnap, instSnap, nextRevision] = await Promise.all([tx.get(loanRef), tx.get(ctx.db.collection("loan_installments").where("loan_id", "==", loanId)), tx.get(nextRevisionRef)]);
+    const loan = loanSnap.exists ? { id: loanId, ...loanSnap.data() } : void 0;
+    if (!loan || loan.deleted_at) throw new CommandError("Loan not found.", 404);
+    const current = instSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.installment_number - b.installment_number);
+    if (nextRevision.exists) {
+      if (nextRevision.data().request_id === reqId) return { loan, installments: current, alreadyApplied: true };
+      throw new CommandError("This loan's schedule was changed by someone else after you opened it. Reload the page and make your change again.", 409);
+    }
+    if ((loan.schedule_version ?? 1) !== baseVersion) throw new CommandError("This loan's schedule was changed after you opened it. Reload the page and make your change again.", 409);
+    if (loan.status === "cancelled" || loan.status === "consolidated") throw new CommandError("This loan's schedule cannot be changed.", 409);
+    const byId = new Map(current.map((i) => [i.id, i]));
+    const locked = current.filter(isInstallmentLocked);
+    const editable = current.filter((i) => !isInstallmentLocked(i));
+    if (editable.length === 0) throw new CommandError("Every installment of this loan already has a payment, so there is nothing left to change.", 409);
+    const editableIds = new Set(editable.map((i) => i.id));
+    const seen = /* @__PURE__ */ new Set();
+    for (const l of lines) {
+      if (!l.installmentId) continue;
+      if (seen.has(l.installmentId)) throw new CommandError("The same installment was listed twice.");
+      seen.add(l.installmentId);
+      if (!byId.has(l.installmentId)) throw new CommandError("An installment in your change does not belong to this loan.", 404);
+      if (!editableIds.has(l.installmentId)) throw new CommandError(`Installment ${byId.get(l.installmentId)?.installment_number} has a payment on it now and can no longer be changed. Reload the page.`, 409);
+    }
+    const removed = editable.filter((i) => !seen.has(i.id));
+    const penalised = removed.find((i) => Number(i.penalty_amount ?? "0") > 0);
+    if (penalised) throw new CommandError(`Installment ${penalised.installment_number} has a penalty recorded. Clear the penalty first, then remove it.`, 409);
+    const planned = [
+      ...locked.map((i) => ({ kind: "locked", inst: i, dueDate: i.due_date, amount: i.installment_amount })),
+      ...lines.map((l) => ({ kind: l.installmentId ? "edit" : "new", inst: l.installmentId ? byId.get(l.installmentId) : null, dueDate: l.dueDate, amount: l.amount }))
+    ].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || (a.kind === "locked" ? -1 : 1) - (b.kind === "locked" ? -1 : 1));
+    if (planned.length < 1 || planned.length > BUSINESS.limits.maxInstallments) throw new CommandError(`A schedule needs between 1 and ${BUSINESS.limits.maxInstallments} installments.`);
+    const draft = planned.map((p, i) => ({ installmentNumber: i + 1, dueDate: p.dueDate, installmentAmount: p.amount, locked: p.kind === "locked" }));
+    const validation = validateScheduleLines(draft, loan.total_repayment);
+    if (!validation.ok) throw new CommandError(validation.issues.map((i) => i.message).join(" "));
+    let split;
+    try {
+      split = splitScheduleAfterEdit(draft, loan.loan_amount, loan.interest_amount, planned.flatMap((p, i) => p.kind === "locked" && p.inst ? [{ installmentNumber: i + 1, principalComponent: p.inst.principal_component, interestComponent: p.inst.interest_component }] : []));
+    } catch (e) {
+      throw new CommandError(e instanceof Error ? e.message : "The schedule could not be recalculated.");
+    }
+    const now = ctx.now().toISOString();
+    const after = planned.map((p, i) => {
+      const number = i + 1;
+      const base = p.inst;
+      const paid = base?.amount_paid ?? "0.00";
+      return {
+        id: base?.id ?? `${loanId}_c${newVersion}_${number}`,
+        loan_id: loanId,
+        installment_number: number,
+        due_date: p.dueDate,
+        installment_amount: toMoney(p.amount),
+        amount_paid: paid,
+        remaining_amount: p.kind === "locked" && base ? base.remaining_amount : toMoney(p.amount),
+        status: base?.status ?? "unpaid",
+        payment_date: base?.payment_date ?? null,
+        remarks: base?.remarks ?? null,
+        penalty_amount: base?.penalty_amount ?? "0.00",
+        principal_component: split[i].principalComponent,
+        interest_component: split[i].interestComponent,
+        created_at: base?.created_at ?? now,
+        updated_at: p.kind === "locked" && base && base.installment_number === number ? base.updated_at : now
+      };
+    });
+    for (const row of after) {
+      const doc = { ...row };
+      delete doc.id;
+      tx.set(ctx.db.collection("loan_installments").doc(row.id), doc);
+    }
+    for (const gone of removed) tx.delete(ctx.db.collection("loan_installments").doc(gone.id));
+    const updatedLoan = {
+      ...loan,
+      schedule_version: newVersion,
+      number_of_installments: after.length,
+      start_date: after[0].due_date,
+      end_date: after[after.length - 1].due_date,
+      status: nextLoanStatus(loan, after, todayInBusinessZone(ctx.now())),
+      updated_at: now
+    };
+    const loanDoc = { ...updatedLoan };
+    delete loanDoc.id;
+    tx.set(loanRef, loanDoc);
+    const revision = {
+      loan_id: loanId,
+      version: newVersion,
+      action: "corrected",
+      reason,
+      before: snapshot(current),
+      after: snapshot(after),
+      draft_id: "",
+      actor_id: actor.uid,
+      request_id: reqId,
+      created_at: now
+    };
+    tx.set(nextRevisionRef, revision);
+    writeAudit(
+      tx,
+      ctx,
+      `aud_sched_${loanId}_v${newVersion}`,
+      actor,
+      "schedule_corrected",
+      "loans",
+      loanId,
+      { schedule_version: baseVersion, number_of_installments: current.length, end_date: loan.end_date, total_repayment: sumMoney(current.map((i) => i.installment_amount)) },
+      { schedule_version: newVersion, number_of_installments: after.length, end_date: updatedLoan.end_date, total_repayment: sumMoney(after.map((i) => i.installment_amount)), reason }
+    );
+    return { loan: updatedLoan, installments: after, alreadyApplied: false };
   });
 }
 
@@ -1313,7 +1505,7 @@ async function updateUser(ctx, actor, rawInput) {
     const updated = { ...before, ...fields, role: roleText, active, updated_at: ctx.now().toISOString() };
     commitGuard();
     tx.set(ctx.db.collection("profiles").doc(uid), stripId2(updated));
-    writeAudit(tx, ctx, `aud_upd_user_${uid}_${ctx.now().getTime()}`, actor, "update", "profiles", uid, before, updated);
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_user_${uid}`), actor, "update", "profiles", uid, before, updated);
     return updated;
   });
   if (statusChanged) {
@@ -1335,7 +1527,7 @@ async function resetUserPassword(ctx, actor, rawInput) {
   const now = ctx.now().toISOString();
   await ctx.db.runTransaction(async (tx) => {
     tx.update(ctx.db.collection("profiles").doc(uid), { must_change_password: true, updated_at: now });
-    writeAudit(tx, ctx, `aud_pwreset_${uid}_${ctx.now().getTime()}`, actor, "update", "profiles", uid, { must_change_password: before.must_change_password }, { must_change_password: true, password_reset: true });
+    writeAudit(tx, ctx, auditId(ctx, `aud_pwreset_${uid}`), actor, "update", "profiles", uid, { must_change_password: before.must_change_password }, { must_change_password: true, password_reset: true });
   });
   return { setupCode };
 }
@@ -1419,7 +1611,7 @@ async function setMinimumReserve(ctx, actor, rawInput) {
     const doc = { ...after };
     delete doc.id;
     tx.set(ctx.db.collection("capital_pools").doc(pool.id), doc);
-    writeAudit(tx, ctx, `aud_pool_reserve_${ctx.now().getTime()}`, actor, "settings_change", "capital_pools", pool.id, { minimum_reserve: pool.minimum_reserve }, { minimum_reserve: minimumReserve });
+    writeAudit(tx, ctx, auditId(ctx, "aud_pool_reserve"), actor, "settings_change", "capital_pools", pool.id, { minimum_reserve: pool.minimum_reserve }, { minimum_reserve: minimumReserve });
     return after;
   });
 }
@@ -1481,7 +1673,8 @@ var COMMANDS = {
   updateUser,
   resetUserPassword,
   deleteUser,
-  setInstallmentPenalty
+  setInstallmentPenalty,
+  correctLoanSchedule
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;

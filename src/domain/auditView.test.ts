@@ -32,6 +32,9 @@ describe('describeAudit', () => {
     expect(e('profiles', 'create', null, { full_name: 'Sam', username: 'sam1' }).title).toBe('Created user Sam (sam1)')
     expect(e('profiles', 'update', { must_change_password: false }, { must_change_password: true, password_reset: true }).title).toBe("Reset a user's password")
   })
+  it('describes a schedule correction with its reason', () => {
+    expect(e('loans', 'schedule_corrected', { schedule_version: 1 }, { schedule_version: 2, reason: 'customer asked' })).toEqual({ title: 'Corrected the repayment schedule (now version 2) — customer asked', link: '/loans/rec1' })
+  })
   it('describes a penalty change and links to the loan', () => {
     expect(e('loan_installments', 'update', { penalty_amount: '0.00' }, { penalty_amount: '250.00', loan_id: 'L9', installment_number: 3 })).toEqual({ title: 'Set the penalty on installment 3 to ₹250.00', link: '/loans/L9' })
   })

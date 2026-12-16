@@ -44,6 +44,7 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
       return { title: `${verb(e.action)} customer ${who}`, link: id && e.action !== 'delete' ? `/customers/${id}` : null }
     }
     case 'loans':
+      if (e.action === 'schedule_corrected') return { title: `Corrected the repayment schedule (now version ${typeof n?.schedule_version === 'number' ? n.schedule_version : '?'})${pick(n, 'reason') ? ` — ${pick(n, 'reason')}` : ''}`, link: id ? `/loans/${id}` : null }
       return { title: `${e.action === 'loan_creation' ? 'Created' : verb(e.action)} loan ${pick(n ?? o, 'loan_code') ?? ''} for ${money(n ?? o, 'loan_amount') || 'an amount'}`.replace(/\s+/g, ' ').trim(), link: id && e.action !== 'delete' ? `/loans/${id}` : null }
     case 'collections':
       return {

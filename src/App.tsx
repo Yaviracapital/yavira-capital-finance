@@ -10,6 +10,7 @@ import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
 import { LoansListPage } from './pages/loans/LoansListPage'
 import { LoanFormPage } from './pages/loans/LoanFormPage'
 import { LoanDetailPage } from './pages/loans/LoanDetailPage'
+import { CorrectSchedulePage } from './pages/loans/CorrectSchedulePage'
 import { CollectionsPage } from './pages/collections/CollectionsPage'
 import { ReceiptPage } from './pages/receipts/ReceiptPage'
 import { ExpensesPage } from './pages/expenses/ExpensesPage'
@@ -45,6 +46,7 @@ export default function App() {
             <Route path="/customers/:id" element={<RequireRole module="customers"><CustomerDetailPage /></RequireRole>} />
             <Route path="/loans" element={<RequireRole module="loans"><LoansListPage /></RequireRole>} />
             <Route path="/loans/new" element={<RequireRole module="loans" action="create"><LoanFormPage /></RequireRole>} />
+            <Route path="/loans/:id/correct-schedule" element={<RequireRole module="loans" action="update"><CorrectSchedulePage /></RequireRole>} />
             <Route path="/loans/:id" element={<RequireRole module="loans"><LoanDetailPage /></RequireRole>} />
             <Route path="/collections" element={<RequireRole module="collections"><CollectionsPage /></RequireRole>} />
             <Route path="/expenses" element={<RequireRole module="expenses"><ExpensesPage /></RequireRole>} />

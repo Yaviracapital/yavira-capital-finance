@@ -11,7 +11,7 @@ import type { Transaction } from 'firebase-admin/firestore'
 import type { ProfileRow, UserRole } from '../types/database.types'
 import { BUSINESS } from '../config/business'
 import { usernameToEmail } from '../lib/usernameEmail'
-import { CommandError, adminAuth, asObject, requestId, reqStr, requireRole, reserveCounter, str, writeAudit, type Actor, type ServerContext } from './core'
+import { CommandError, adminAuth, asObject, requestId, reqStr, requireRole, reserveCounter, str, auditId, writeAudit, type Actor, type ServerContext } from './core'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O, 1/I/L
 export function generateSetupCode(length = 10): string {
@@ -133,7 +133,7 @@ export async function updateUser(ctx: ServerContext, actor: Actor, rawInput: unk
     const updated: ProfileRow = { ...before, ...fields, role: roleText, active, updated_at: ctx.now().toISOString() }
     commitGuard()
     tx.set(ctx.db.collection('profiles').doc(uid), stripId(updated))
-    writeAudit(tx, ctx, `aud_upd_user_${uid}_${ctx.now().getTime()}`, actor, 'update', 'profiles', uid, before, updated)
+    writeAudit(tx, ctx, auditId(ctx, `aud_upd_user_${uid}`), actor, 'update', 'profiles', uid, before, updated)
     return updated
   })
   if (statusChanged) {
@@ -157,7 +157,7 @@ export async function resetUserPassword(ctx: ServerContext, actor: Actor, rawInp
   const now = ctx.now().toISOString()
   await ctx.db.runTransaction(async (tx) => {
     tx.update(ctx.db.collection('profiles').doc(uid), { must_change_password: true, updated_at: now })
-    writeAudit(tx, ctx, `aud_pwreset_${uid}_${ctx.now().getTime()}`, actor, 'update', 'profiles', uid, { must_change_password: before.must_change_password }, { must_change_password: true, password_reset: true })
+    writeAudit(tx, ctx, auditId(ctx, `aud_pwreset_${uid}`), actor, 'update', 'profiles', uid, { must_change_password: before.must_change_password }, { must_change_password: true, password_reset: true })
   })
   return { setupCode }
 }

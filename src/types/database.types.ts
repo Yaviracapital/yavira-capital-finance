@@ -296,5 +296,7 @@ export interface ScheduleRevisionRow {
   after: ScheduleSnapshotLine[]
   draft_id: string
   actor_id: string
+  /** The client request that produced this revision: lets a retry after a lost response be recognised as already applied. */
+  request_id?: string
   created_at: string
 }

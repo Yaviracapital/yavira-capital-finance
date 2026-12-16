@@ -1,5 +1,5 @@
 import type { LoanInstallmentRow } from '../types/database.types'
-import { CommandError, asObject, money, reqStr, requireRole, writeAudit, type Actor, type ServerContext } from './core'
+import { CommandError, asObject, money, reqStr, requireRole, auditId, writeAudit, type Actor, type ServerContext } from './core'
 
 /**
  * Manager+. Records (or clears, with 0) a late-payment penalty on ONE installment (decision B-5: a manual figure, no formula).
@@ -23,7 +23,7 @@ export async function setInstallmentPenalty(ctx: ServerContext, actor: Actor, ra
     const doc: Partial<LoanInstallmentRow> = { ...after }
     delete doc.id
     tx.set(ref, doc)
-    writeAudit(tx, ctx, `aud_pen_${installmentId}_${ctx.now().getTime()}`, actor, 'update', 'loan_installments', installmentId, { penalty_amount: before.penalty_amount ?? '0.00', loan_id: before.loan_id, installment_number: before.installment_number }, { penalty_amount: penalty, loan_id: before.loan_id, installment_number: before.installment_number })
+    writeAudit(tx, ctx, auditId(ctx, `aud_pen_${installmentId}`), actor, 'update', 'loan_installments', installmentId, { penalty_amount: before.penalty_amount ?? '0.00', loan_id: before.loan_id, installment_number: before.installment_number }, { penalty_amount: penalty, loan_id: before.loan_id, installment_number: before.installment_number })
     return after
   })
 }

@@ -3,7 +3,7 @@ import type { CapitalPoolRow, CapitalTransactionRow, CapitalTransactionType } fr
 import { computeBusinessCash, directionForCapitalTransactionType } from '../engine/capitalEngine'
 import { BUSINESS } from '../config/business'
 import { loadOrPlanPool } from './pool'
-import { CommandError, asObject, isoDate, money, reqStr, requestId, requireRole, reserveCounter, str, writeAudit, type Actor, type ServerContext } from './core'
+import { CommandError, asObject, isoDate, money, reqStr, requestId, requireRole, reserveCounter, str, auditId, writeAudit, type Actor, type ServerContext } from './core'
 
 /** The manual cash movements that exist in the ledger and the Daily Ledger columns (decision D-7 / G-5). */
 const MANUAL_KINDS = {
@@ -76,7 +76,7 @@ export async function setMinimumReserve(ctx: ServerContext, actor: Actor, rawInp
     const doc: Partial<CapitalPoolRow> = { ...after }
     delete doc.id
     tx.set(ctx.db.collection('capital_pools').doc(pool.id), doc)
-    writeAudit(tx, ctx, `aud_pool_reserve_${ctx.now().getTime()}`, actor, 'settings_change', 'capital_pools', pool.id, { minimum_reserve: pool.minimum_reserve }, { minimum_reserve: minimumReserve })
+    writeAudit(tx, ctx, auditId(ctx, 'aud_pool_reserve'), actor, 'settings_change', 'capital_pools', pool.id, { minimum_reserve: pool.minimum_reserve }, { minimum_reserve: minimumReserve })
     return after
   })
 }

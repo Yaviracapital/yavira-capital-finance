@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { getCustomer, getLoan, listCollectionsForLoan, listInstallments } from '../../data/read'
+import { getCustomer, getLoan, listCollectionsForLoan, listInstallments, listRevisions, listUsers } from '../../data/read'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { useAuth } from '../../auth/AuthContext'
 import { can } from '../../auth/roles'
@@ -9,7 +9,7 @@ import { calculateOutstanding, effectiveLoanStatus, sumMoney } from '../../engin
 import { COLLECTION_PAYMENT_MODE_OPTIONS, paymentModeLabel } from '../../engine/paymentModes'
 import { todayInBusinessZone } from '../../domain/businessDate'
 import { BackLink, cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader, StatusBadge } from '../../components/ui'
-import { formatDateDMY } from '../../utils/date'
+import { formatDateDMY, formatDateTimeDMY } from '../../utils/date'
 import { buildLoanCreatedMessage, openWhatsAppShare, toWhatsAppPhone } from '../../utils/whatsappShare'
 import type { CollectionRow, LoanInstallmentRow, PaymentMode } from '../../types/database.types'
 
@@ -23,14 +23,17 @@ export function LoanDetailPage() {
     const loan = await getLoan(id)
     if (!loan) return undefined
     const [installments, collections, customer] = await Promise.all([listInstallments(id), listCollectionsForLoan(id), getCustomer(loan.customer_id)])
-    return { loan, installments, collections, customer }
+    // Schedule history is Manager+ only (security rules), so Staff never request it.
+    const [revisions, users] = can(role, 'loans', 'update') ? await Promise.all([listRevisions(id), listUsers()]) : [[], []]
+    return { loan, installments, collections, customer, revisions, users }
   }, [id])
   const [paying, setPaying] = useState<LoanInstallmentRow | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   if (loading) return <Loading />
   if (error || !data) return <div className="card"><ErrorNote message={error ?? 'Loan not found.'} /><BackLink to="/loans">Loans</BackLink></div>
-  const { loan, installments, collections, customer } = data
+  const { loan, installments, collections, customer, revisions, users } = data
+  const userName = new Map(users.map((u) => [u.id, u.full_name]))
   const today = todayInBusinessZone()
   const collected = sumMoney(installments.map((i) => i.amount_paid))
   const outstanding = calculateOutstanding(loan.total_repayment, collected)
@@ -81,6 +84,7 @@ export function LoanDetailPage() {
           <StatusBadge status={status} />
           <button type="button" className="secondary no-print" onClick={() => window.print()}>Print schedule</button>
           <button type="button" className="secondary no-print" onClick={shareLoan}>Send on WhatsApp</button>
+          {can(role, 'loans', 'update') && status !== 'closed' && installments.some((i) => !(i.status !== 'unpaid' || Number(i.amount_paid) > 0)) && <Link className="btn secondary no-print" to={`/loans/${loan.id}/correct-schedule`}>Correct schedule</Link>}
           {can(role, 'loans', 'delete') && <button type="button" className="secondary no-print" onClick={() => void removeLoan()}>Delete loan</button>}
         </>}
       />
@@ -114,6 +118,20 @@ export function LoanDetailPage() {
       </table>
 
       {paying && <PaymentForm key={paying.id} loanId={loan.id} installment={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); reload() }} />}
+
+      {revisions.length > 1 && (
+        <section className="no-print">
+          <h2>Schedule history</h2>
+          <table className="table">
+            <thead><tr><th>Version</th><th>When</th><th>By</th><th>What</th><th>Reason</th></tr></thead>
+            <tbody>
+              {revisions.map((r) => (
+                <tr key={r.id}><td>v{r.version}</td><td>{formatDateTimeDMY(r.created_at)}</td><td>{userName.get(r.actor_id) ?? '—'}</td><td>{r.action === 'activated' ? 'Loan created' : `Corrected: ${r.before?.length ?? 0} → ${r.after.length} installments, ends ${formatDateDMY(r.after[r.after.length - 1]?.due_date)}`}</td><td>{r.reason ?? '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <h2>Payments</h2>
       <table className="table">
