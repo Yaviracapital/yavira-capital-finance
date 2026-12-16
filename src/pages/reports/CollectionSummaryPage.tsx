@@ -4,7 +4,7 @@ import { useAsyncData } from '../../hooks/useAsyncData'
 import { todayInBusinessZone } from '../../domain/businessDate'
 import { buildCollectionReport, formatDueDayOrdinal } from '../../engine/collectionReportEngine'
 import { monthBounds } from '../../engine/collectionCalendarEngine'
-import { BackLink, ErrorNote, Loading, Money, PageHeader } from '../../components/ui'
+import { BackLink, ErrorNote, Loading, Money, PageHeader, StatCard, TableEmpty, TableWrap } from '../../components/ui'
 import { moneyCell, ReportTable, type ReportColumn } from '../../components/ReportTable'
 import type { FollowUpRow } from '../../engine/collectionReportEngine'
 
@@ -35,27 +35,29 @@ export function CollectionSummaryPage() {
     <div>
       <BackLink to="/reports">Reports</BackLink>
       <PageHeader title="Collection summary" subtitle="Installments that fall due in the chosen month, and what has been collected against them." />
-      <div className="field"><label htmlFor="month">Month</label><input id="month" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div>
+      <div className="toolbar"><div className="field"><label htmlFor="month">Month</label><input id="month" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div></div>
       <ErrorNote message={error} />
       {loading || !data ? <Loading /> : (
         <>
           <div className="stat-grid">
-            <div className="card"><span className="muted small">Scheduled</span><br /><strong><Money value={data.totals.scheduled} /></strong></div>
-            <div className="card"><span className="muted small">Collected</span><br /><strong><Money value={data.totals.collected} /></strong></div>
-            <div className="card"><span className="muted small">Overdue</span><br /><strong className="error"><Money value={data.totals.overdue} /></strong></div>
-            <div className="card"><span className="muted small">Not yet due</span><br /><Money value={data.totals.pending} /></div>
-            <div className="card"><span className="muted small">Collection rate</span><br /><strong>{data.collectionRatePercent}%</strong></div>
+            <StatCard label="Scheduled" value={<Money value={data.totals.scheduled} />} icon="calendar" />
+            <StatCard label="Collected" value={<Money value={data.totals.collected} />} icon="wallet" tone="ok" valueTone="ok" />
+            <StatCard label="Overdue" value={<Money value={data.totals.overdue} />} icon="alert" tone="bad" valueTone="bad" />
+            <StatCard label="Not yet due" value={<Money value={data.totals.pending} />} icon="clock" tone="marigold" />
+            <StatCard label="Collection rate" value={`${data.collectionRatePercent}%`} icon="trendingUp" tone="ok" />
           </div>
-          <h2>By payment mode</h2>
+          <section className="section"><h2>By payment mode</h2></section>
+          <TableWrap>
           <table className="table">
             <thead><tr><th>Mode</th><th className="num">Payments</th><th className="num">Amount</th></tr></thead>
             <tbody>
               {data.modes.map((m) => <tr key={m.mode}><td>{m.label}</td><td className="num">{m.payments}</td><td className="num"><Money value={m.amount} /></td></tr>)}
-              {data.modes.length === 0 && <tr><td colSpan={3} className="muted">No payments against this month's installments.</td></tr>}
+              {data.modes.length === 0 && <TableEmpty colSpan={3} icon="wallet" title="No payments yet">No payments against this month's installments.</TableEmpty>}
             </tbody>
             {data.modes.length > 0 && <tfoot><tr><td>Total</td><td className="num">{data.modesTotal.payments}</td><td className="num"><Money value={data.modesTotal.amount} /></td></tr></tfoot>}
           </table>
-          <h2>Customers to follow up</h2>
+          </TableWrap>
+          <section className="section"><h2>Customers to follow up</h2></section>
           <ReportTable title={`Collection follow-up ${month}`} columns={columns} rows={data.followUp} rowKey={(r) => r.customerId} emptyText="Everything due this month has been collected." />
         </>
       )}

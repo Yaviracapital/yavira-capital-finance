@@ -8,7 +8,7 @@ import { callCommand, newRequestId } from '../../lib/commandApi'
 import { calculateOutstanding, effectiveLoanStatus, sumMoney } from '../../engine/financialEngine'
 import { COLLECTION_PAYMENT_MODE_OPTIONS, paymentModeLabel } from '../../engine/paymentModes'
 import { todayInBusinessZone } from '../../domain/businessDate'
-import { BackLink, cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader, StatusBadge } from '../../components/ui'
+import { BackLink, cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader, StatusBadge, TableEmpty, TableWrap, useDialogs } from '../../components/ui'
 import { formatDateDMY, formatDateTimeDMY } from '../../utils/date'
 import { buildLoanCreatedMessage, openWhatsAppShare, toWhatsAppPhone } from '../../utils/whatsappShare'
 import type { CollectionRow, LoanInstallmentRow, PaymentMode } from '../../types/database.types'
@@ -19,6 +19,7 @@ export function LoanDetailPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const { role } = useAuth()
+  const dialogs = useDialogs()
   const { data, error, loading, reload } = useAsyncData(async () => {
     const loan = await getLoan(id)
     if (!loan) return undefined
@@ -41,7 +42,7 @@ export function LoanDetailPage() {
   const penaltyTotal = sumMoney(installments.map((i) => i.penalty_amount ?? '0.00'))
 
   async function reverse(c: CollectionRow) {
-    if (!window.confirm(`Reverse payment ${c.receipt_number}? The receipt will be archived and the installment reopened.`)) return
+    if (!(await dialogs.confirm({ title: `Reverse payment ${c.receipt_number}?`, message: 'The receipt will be archived and the installment reopened.', confirmLabel: 'Reverse payment', danger: true }))) return
     try {
       await callCommand('reverseCollection', { collectionId: c.id })
       reload()
@@ -50,7 +51,7 @@ export function LoanDetailPage() {
     }
   }
   async function setPenalty(i: LoanInstallmentRow) {
-    const entered = window.prompt(`Penalty for installment ${i.installment_number} in rupees (enter 0 to clear). It is recorded for information only and is not added to the balance:`, i.penalty_amount ?? '0.00')
+    const entered = await dialogs.prompt({ title: `Penalty for installment ${i.installment_number}`, message: 'Recorded for information only; it is not added to the balance. Enter 0 to clear it.', label: 'Penalty (₹)', initial: i.penalty_amount ?? '0.00', confirmLabel: 'Save penalty', inputMode: 'decimal' })
     if (entered === null) return
     setActionError(null)
     try {
@@ -65,7 +66,7 @@ export function LoanDetailPage() {
     if (!openWhatsAppShare(message, toWhatsAppPhone(customer?.mobile))) setActionError('Your browser blocked the WhatsApp window. Allow pop-ups for this site and try again.')
   }
   async function removeLoan() {
-    if (!window.confirm(`Delete loan ${loan.loan_code}? Its disbursement will be reversed in the ledger.`)) return
+    if (!(await dialogs.confirm({ title: `Delete loan ${loan.loan_code}?`, message: 'Its disbursement will be reversed in the ledger.', confirmLabel: 'Delete loan', danger: true }))) return
     try {
       await callCommand('deleteLoan', { loanId: loan.id })
       navigate('/loans')
@@ -89,39 +90,44 @@ export function LoanDetailPage() {
         </>}
       />
       <ErrorNote message={actionError} />
-      <div className="stat-grid">
-        <div className="card"><span className="muted small">Loan amount</span><br /><Money value={loan.loan_amount} /></div>
-        <div className="card"><span className="muted small">Interest</span><br /><Money value={loan.interest_amount} /></div>
-        <div className="card"><span className="muted small">Total repayment</span><br /><Money value={loan.total_repayment} /></div>
-        <div className="card"><span className="muted small">Collected</span><br /><Money value={collected} /></div>
-        <div className="card"><span className="muted small">Outstanding</span><br /><strong><Money value={outstanding} /></strong></div>
+      <div className="summary-strip">
+        <div><span className="s-label">Loan amount</span><span className="s-value"><Money value={loan.loan_amount} /></span></div>
+        <div><span className="s-label">Interest</span><span className="s-value"><Money value={loan.interest_amount} /></span></div>
+        <div><span className="s-label">Total repayment</span><span className="s-value"><Money value={loan.total_repayment} /></span></div>
+        <div><span className="s-label">Collected</span><span className="s-value is-ok"><Money value={collected} /></span></div>
+        <div><span className="s-label">Outstanding</span><span className="s-value"><Money value={outstanding} /></span></div>
       </div>
       <p className="muted small">Issued {formatDateDMY(loan.loan_issue_date)} · {loan.number_of_installments} installments · {formatDateDMY(loan.start_date)} to {formatDateDMY(loan.end_date)}</p>
 
+      <section className="section">
       <h2>Repayment schedule</h2>
       {penaltyTotal !== '0.00' && <p className="muted small">Penalties recorded: <Money value={penaltyTotal} /> — information only, not included in the outstanding balance.</p>}
+      <TableWrap>
       <table className="table">
-        <thead><tr><th>#</th><th>Due</th><th>Amount</th><th>Paid</th><th>Remaining</th><th>Penalty</th><th>Status</th><th /></tr></thead>
+        <thead><tr><th>#</th><th>Due</th><th className="num">Amount</th><th className="num">Paid</th><th className="num">Remaining</th><th>Penalty</th><th>Status</th><th /></tr></thead>
         <tbody>
           {installments.map((i) => {
             const late = i.status !== 'paid' && i.due_date < today
             return (
               <tr key={i.id} className={late ? 'row-late' : undefined}>
-                <td>{i.installment_number}</td><td>{formatDateDMY(i.due_date)}</td><td><Money value={i.installment_amount} /></td><td><Money value={i.amount_paid} /></td><td><Money value={i.remaining_amount} /></td>
-                <td>{Number(i.penalty_amount ?? 0) > 0 ? <Money value={i.penalty_amount} /> : '—'}{can(role, 'installments', 'update') && <button type="button" className="secondary no-print small-btn" onClick={() => void setPenalty(i)}>{Number(i.penalty_amount ?? 0) > 0 ? 'Edit' : 'Set'}</button>}</td>
+                <td>{i.installment_number}</td><td>{formatDateDMY(i.due_date)}</td><td className="num"><Money value={i.installment_amount} /></td><td className="num"><Money value={i.amount_paid} /></td><td className="num"><Money value={i.remaining_amount} /></td>
+                <td>{Number(i.penalty_amount ?? 0) > 0 ? <Money value={i.penalty_amount} /> : '—'}{can(role, 'installments', 'update') && <button type="button" className="secondary no-print btn-sm" onClick={() => void setPenalty(i)}>{Number(i.penalty_amount ?? 0) > 0 ? 'Edit' : 'Set'}</button>}</td>
                 <td><StatusBadge status={i.status} />{late && <span className="badge badge-bad">overdue</span>}</td>
-                <td className="no-print">{i.status !== 'paid' && can(role, 'collections', 'create') && status !== 'closed' && <button type="button" onClick={() => setPaying(i)}>Record payment</button>}</td>
+                <td className="no-print">{i.status !== 'paid' && can(role, 'collections', 'create') && status !== 'closed' && <button type="button" className="btn-sm" onClick={() => setPaying(i)}>Record payment</button>}</td>
               </tr>
             )
           })}
         </tbody>
       </table>
+      </TableWrap>
+      </section>
 
       {paying && <PaymentForm key={paying.id} loanId={loan.id} installment={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); reload() }} />}
 
       {revisions.length > 1 && (
-        <section className="no-print">
+        <section className="section no-print">
           <h2>Schedule history</h2>
+          <TableWrap>
           <table className="table">
             <thead><tr><th>Version</th><th>When</th><th>By</th><th>What</th><th>Reason</th></tr></thead>
             <tbody>
@@ -130,22 +136,27 @@ export function LoanDetailPage() {
               ))}
             </tbody>
           </table>
+          </TableWrap>
         </section>
       )}
 
+      <section className="section">
       <h2>Payments</h2>
+      <TableWrap>
       <table className="table">
-        <thead><tr><th>Receipt</th><th>Date</th><th>Amount</th><th>Mode</th><th /></tr></thead>
+        <thead><tr><th>Receipt</th><th>Date</th><th className="num">Amount</th><th>Mode</th><th /></tr></thead>
         <tbody>
           {collections.map((c) => (
             <tr key={c.id}>
-              <td><Link to={`/receipts/${c.id}`}>{c.receipt_number}</Link></td><td>{formatDateDMY(c.payment_date)}</td><td><Money value={c.payment_amount} /></td><td>{paymentModeLabel(c.payment_mode)}</td>
-              <td>{can(role, 'collections', 'delete') && <button type="button" className="secondary" onClick={() => void reverse(c)}>Reverse</button>}</td>
+              <td><Link to={`/receipts/${c.id}`}>{c.receipt_number}</Link></td><td>{formatDateDMY(c.payment_date)}</td><td className="num"><Money value={c.payment_amount} /></td><td>{paymentModeLabel(c.payment_mode)}</td>
+              <td>{can(role, 'collections', 'delete') && <button type="button" className="secondary btn-sm" onClick={() => void reverse(c)}>Reverse</button>}</td>
             </tr>
           ))}
-          {collections.length === 0 && <tr><td colSpan={5} className="muted">No payments yet.</td></tr>}
+          {collections.length === 0 && <TableEmpty colSpan={5} icon="receipt" title="No payments yet">Payments recorded against this loan will appear here.</TableEmpty>}
         </tbody>
       </table>
+      </TableWrap>
+      </section>
     </div>
   )
 }
@@ -176,12 +187,13 @@ function PaymentForm({ loanId, installment, onClose, onDone }: { loanId: string;
   }
 
   return (
-    <form className="card" onSubmit={submit} aria-label="Record payment">
-      <h3>Record payment — installment {installment.installment_number} (remaining <Money value={installment.remaining_amount} />)</h3>
+    <form className="card form-card" onSubmit={submit} aria-label="Record payment">
+      <h2>Record payment — installment {installment.installment_number}</h2>
+      <p className="muted">Remaining on this installment: <strong><Money value={installment.remaining_amount} /></strong></p>
       <div className="form-grid">
-        <Field label="Amount (₹) *" htmlFor="payAmount"><input id="payAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))} required /></Field>
-        <Field label="Payment date *" htmlFor="payDate"><input id="payDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
-        <Field label="Mode *" htmlFor="payMode">
+        <Field label="Amount (₹)" htmlFor="payAmount" required><input id="payAmount" inputMode="decimal" value={amount} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))} required /></Field>
+        <Field label="Payment date" htmlFor="payDate" required><input id="payDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
+        <Field label="Mode" htmlFor="payMode" required>
           <select id="payMode" value={mode} onChange={(e) => setMode(e.target.value as PaymentMode)}>
             {COLLECTION_PAYMENT_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -189,8 +201,10 @@ function PaymentForm({ loanId, installment, onClose, onDone }: { loanId: string;
         <Field label="Notes" htmlFor="payNotes"><input id="payNotes" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </div>
       <ErrorNote message={error} />
-      <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save payment'}</button>{' '}
-      <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+      <div className="form-actions">
+        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save payment'}</button>
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+      </div>
     </form>
   )
 }

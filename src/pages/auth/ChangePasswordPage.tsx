@@ -3,6 +3,7 @@ import { BRAND } from '../../config/brand'
 import { BUSINESS } from '../../config/business'
 import { useAuth } from '../../auth/AuthContext'
 import { changeOwnPassword, validateNewPassword } from '../../services/authService'
+import { AuthAside } from './LoginPage'
 
 export function ChangePasswordPage() {
   const { currentUser, logout } = useAuth()
@@ -33,18 +34,25 @@ export function ChangePasswordPage() {
 
   return (
     <main className="auth-page">
-      <form className="card auth-card" onSubmit={onSubmit}>
-        <img src={BRAND.logoPath} alt={BRAND.appName} className="auth-logo" />
-        <h1>Set your password</h1>
-        <p className="muted">Your Setup Code is one-time. Choose your own password to continue.</p>
-        <label htmlFor="np">New password (min {BUSINESS.minPasswordLength} characters)</label>
-        <input id="np" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <label htmlFor="cp">Confirm new password</label>
-        <input id="cp" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
-        {error && <p role="alert" className="error">{error}</p>}
-        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
-        <button type="button" className="link" onClick={() => void logout()}>Sign out</button>
-      </form>
+      <AuthAside />
+      <div className="auth-main">
+        <form className="card auth-card" onSubmit={onSubmit}>
+          <img src={BRAND.logo.onLight} alt={BRAND.appName} className="auth-logo" />
+          <h1>Set your password</h1>
+          <p className="auth-sub">Your Setup Code is one-time. Choose your own password to continue.</p>
+          <div className="field">
+            <label htmlFor="np">New password (min {BUSINESS.minPasswordLength} characters)</label>
+            <input id="np" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="cp">Confirm new password</label>
+            <input id="cp" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+          </div>
+          {error && <p role="alert" className="error">{error}</p>}
+          <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
+          <button type="button" className="link" onClick={() => void logout()}>Sign out</button>
+        </form>
+      </div>
     </main>
   )
 }

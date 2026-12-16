@@ -3,7 +3,7 @@
 Loan and collection management for Yavira Capital. Phase 1 (foundation) of a ground-up, **independent** system built from the audited
 IM Enterprises Finance reference (see `docs/PORTING_NOTES.md`).
 
-> **Branding is a placeholder** (decision A-1 open). Replace values in `src/config/brand.ts` and `public/logo.svg`.
+> **Branding** follows the official Yavira Capital Brand Kit: see `docs/BRAND.md` (palette, fonts, logos, where each is used).
 
 ## Status
 **Phase 1 (foundation)** — done: scaffold, brand/business config, 3-role matrix, Firebase login + forced password change, first-admin bootstrap, CI, ported engines.

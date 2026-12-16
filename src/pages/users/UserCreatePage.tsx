@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useRef, useState } from 'react'
 import { useAuth } from '../../auth/AuthContext'
 import { callCommand, newRequestId } from '../../lib/commandApi'
@@ -38,17 +39,22 @@ export function UserCreatePage() {
     )
   }
   return (
-    <form className="card" onSubmit={submit}>
-      <BackLink to="/users">Users</BackLink>
-      <PageHeader title="Add user" subtitle="A one-time setup code is generated; the person chooses their own password at first sign-in." />
+    <div>
+    <BackLink to="/users">Users</BackLink>
+    <PageHeader title="Add user" subtitle="A one-time setup code is generated; the person chooses their own password at first sign-in." />
+    <form className="card form-card" onSubmit={submit}>
       <div className="form-grid">
-        <Field label="Full name *" htmlFor="fullName"><input id="fullName" value={v.fullName} onChange={(e) => setV({ ...v, fullName: e.target.value })} required maxLength={80} /></Field>
-        <Field label="Login ID *" htmlFor="username" hint="3–30 letters, digits, dot, dash or underscore. Cannot be changed later."><input id="username" value={v.username} onChange={(e) => setV({ ...v, username: e.target.value })} required pattern="[A-Za-z0-9._\-]{3,30}" autoCapitalize="off" /></Field>
-        <Field label="Role *" htmlFor="role"><select id="role" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as UserRole })}>{roles.map((r) => <option key={r} value={r}>{r}</option>)}</select></Field>
+        <Field label="Full name" htmlFor="fullName" required><input id="fullName" value={v.fullName} onChange={(e) => setV({ ...v, fullName: e.target.value })} required maxLength={80} /></Field>
+        <Field label="Login ID" htmlFor="username" required hint="3–30 letters, digits, dot, dash or underscore. Cannot be changed later."><input id="username" value={v.username} onChange={(e) => setV({ ...v, username: e.target.value })} required pattern="[A-Za-z0-9._\-]{3,30}" autoCapitalize="off" /></Field>
+        <Field label="Role" htmlFor="role" required><select id="role" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as UserRole })}>{roles.map((r) => <option key={r} value={r}>{r}</option>)}</select></Field>
         <Field label="Mobile (for WhatsApp sharing)" htmlFor="phone"><input id="phone" inputMode="numeric" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} pattern="\d{10}|" /></Field>
       </div>
       <ErrorNote message={error} />
-      <button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create user'}</button>
+      <div className="form-actions">
+        <button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create user'}</button>
+        <Link className="btn secondary" to="/users">Cancel</Link>
+      </div>
     </form>
+    </div>
   )
 }

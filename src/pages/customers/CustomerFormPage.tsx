@@ -44,25 +44,37 @@ function CustomerForm({ existing, editing }: { existing: CustomerRow | undefined
   }
 
   return (
-    <form className="card" onSubmit={submit}>
-      <BackLink to="/customers">Customers</BackLink>
-      <PageHeader title={editing ? 'Edit customer' : 'Add customer'} />
+    <div>
+    <BackLink to="/customers">Customers</BackLink>
+    <PageHeader title={editing ? 'Edit customer' : 'Add customer'} subtitle="Fields marked * are required." />
+    <form className="card form-card" onSubmit={submit}>
+      <div className="form-section-title" style={{ marginTop: 0 }}>Contact</div>
       <div className="form-grid">
-        <Field label="Name *" htmlFor="name"><input id="name" value={v.name} onChange={set('name')} required maxLength={120} /></Field>
-        <Field label="Mobile * (10 digits)" htmlFor="mobile"><input id="mobile" inputMode="numeric" value={v.mobile} onChange={set('mobile')} required pattern="\d{10}" /></Field>
+        <Field label="Name" htmlFor="name" required><input id="name" value={v.name} onChange={set('name')} required maxLength={120} /></Field>
+        <Field label="Mobile (10 digits)" htmlFor="mobile" required><input id="mobile" inputMode="numeric" value={v.mobile} onChange={set('mobile')} required pattern="\d{10}" /></Field>
         <Field label="Short name" htmlFor="shortName" hint="Used in compact WhatsApp lists"><input id="shortName" value={v.shortName} onChange={set('shortName')} maxLength={60} /></Field>
         <Field label="Alternate mobile" htmlFor="altMobile"><input id="altMobile" inputMode="numeric" value={v.altMobile} onChange={set('altMobile')} pattern="\d{10}|" /></Field>
+      </div>
+      <div className="form-section-title">Address and work</div>
+      <div className="form-grid">
         <Field label="Address" htmlFor="address"><input id="address" value={v.address} onChange={set('address')} /></Field>
         <Field label="Area" htmlFor="area"><input id="area" value={v.area} onChange={set('area')} /></Field>
         <Field label="District" htmlFor="district"><input id="district" value={v.district} onChange={set('district')} /></Field>
         <Field label="State" htmlFor="state"><input id="state" value={v.state} onChange={set('state')} /></Field>
         <Field label="Occupation" htmlFor="occupation"><input id="occupation" value={v.occupation} onChange={set('occupation')} /></Field>
+      </div>
+      <div className="form-section-title">Reference</div>
+      <div className="form-grid">
         <Field label="Reference name" htmlFor="referenceName"><input id="referenceName" value={v.referenceName} onChange={set('referenceName')} /></Field>
         <Field label="Reference mobile" htmlFor="referenceMobile"><input id="referenceMobile" inputMode="numeric" value={v.referenceMobile} onChange={set('referenceMobile')} pattern="\d{10}|" /></Field>
       </div>
       <Field label="Notes" htmlFor="notes"><textarea id="notes" value={v.notes} onChange={set('notes')} rows={3} /></Field>
       <ErrorNote message={error} />
-      <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save customer'}</button>
+      <div className="form-actions">
+        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save customer'}</button>
+        <button type="button" className="secondary" onClick={() => navigate(-1)}>Cancel</button>
+      </div>
     </form>
+    </div>
   )
 }

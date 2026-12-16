@@ -1,3 +1,4 @@
+import { BRAND } from '../config/brand'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
@@ -238,10 +239,10 @@ export function printTableAsPdf(table: ExportTable) {
     .join('')
   const html =
     `<!doctype html><html><head><meta charset="utf-8"><title>${htmlEscape(`${safeFilename(table.title)}_${stamp()}`)}</title><style>` +
-    `@page{size:A4 landscape;margin:10mm}body{font:11px/1.35 Arial,Helvetica,sans-serif;color:#122c47;margin:0}` +
-    `h1{font-size:16px;margin:0 0 2px}p{margin:0 0 8px;color:#6d7887}` +
-    `table{width:100%;border-collapse:collapse}th,td{border:1px solid #d9dee5;padding:4px 6px;text-align:left;vertical-align:top}` +
-    `th{background:#f1f3f7;font-size:10px;text-transform:uppercase;letter-spacing:.03em}td.num{text-align:right;white-space:nowrap}` +
+    `@page{size:A4 landscape;margin:10mm}body{font:11px/1.35 Arial,Helvetica,sans-serif;color:${BRAND.colors.plum};margin:0}` +
+    `h1{font-size:16px;margin:0 0 2px;padding-bottom:4px;border-bottom:2px solid ${BRAND.colors.terracotta}}p{margin:4px 0 8px;color:#795e72}` +
+    `table{width:100%;border-collapse:collapse}th,td{border:1px solid #e7dbd4;padding:4px 6px;text-align:left;vertical-align:top}` +
+    `th{background:${BRAND.colors.cream};font-size:10px;text-transform:uppercase;letter-spacing:.03em}td.num{text-align:right;white-space:nowrap}` +
     `thead{display:table-header-group}tr{page-break-inside:avoid}</style></head><body>` +
     `<h1>${htmlEscape(table.title)}</h1><p>${table.rows.length} record${table.rows.length === 1 ? '' : 's'} · ${htmlEscape(new Date().toLocaleDateString('en-GB'))}</p>` +
     `<table><thead><tr>${table.headers.map((h) => `<th>${htmlEscape(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></body></html>`

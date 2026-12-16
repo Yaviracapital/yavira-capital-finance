@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { listCollectionsOn, listCustomers, listLoans } from '../../data/read'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { todayInBusinessZone } from '../../domain/businessDate'
-import { ErrorNote, Loading, Money, PageHeader } from '../../components/ui'
+import { ErrorNote, Field, Loading, Money, PageHeader, StatCard, TableEmpty, TableWrap } from '../../components/ui'
 import { sumMoney } from '../../engine/financialEngine'
 import { paymentModeLabel } from '../../engine/paymentModes'
 import { formatDateDMY } from '../../utils/date'
@@ -19,21 +19,26 @@ export function CollectionsPage() {
   return (
     <div>
       <PageHeader title="Collections" subtitle="Record a payment from the loan's page (Loans → open a loan → Record payment)." />
-      <label htmlFor="date">Date </label>
-      <input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      <div className="toolbar">
+        <Field label="Date" htmlFor="date"><input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      </div>
       <ErrorNote message={error} />
       {loading ? <Loading /> : (
         <>
-          <p>Total received on {formatDateDMY(date)}: <strong><Money value={sumMoney(rows.map((c) => c.payment_amount))} /></strong> ({rows.length} payment{rows.length === 1 ? '' : 's'})</p>
-          <table className="table">
-            <thead><tr><th>Receipt</th><th>Customer</th><th>Loan</th><th>Amount</th><th>Mode</th></tr></thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.id}><td><Link to={`/receipts/${c.id}`}>{c.receipt_number}</Link></td><td>{data?.names.get(c.customer_id) ?? '—'}</td><td><Link to={`/loans/${c.loan_id}`}>{data?.loanCodes.get(c.loan_id) ?? '—'}</Link></td><td><Money value={c.payment_amount} /></td><td>{paymentModeLabel(c.payment_mode)}</td></tr>
-              ))}
-              {rows.length === 0 && <tr><td colSpan={5} className="muted">No payments on this date.</td></tr>}
-            </tbody>
-          </table>
+          <div className="stat-grid">
+            <StatCard label={`Received on ${formatDateDMY(date)}`} value={<Money value={sumMoney(rows.map((c) => c.payment_amount))} />} hint={`${rows.length} payment${rows.length === 1 ? '' : 's'}`} icon="wallet" tone="ok" />
+          </div>
+          <TableWrap>
+            <table className="table">
+              <thead><tr><th>Receipt</th><th>Customer</th><th>Loan</th><th className="num">Amount</th><th>Mode</th></tr></thead>
+              <tbody>
+                {rows.map((c) => (
+                  <tr key={c.id}><td><Link to={`/receipts/${c.id}`}>{c.receipt_number}</Link></td><td>{data?.names.get(c.customer_id) ?? '—'}</td><td><Link to={`/loans/${c.loan_id}`}>{data?.loanCodes.get(c.loan_id) ?? '—'}</Link></td><td className="num"><Money value={c.payment_amount} /></td><td>{paymentModeLabel(c.payment_mode)}</td></tr>
+                ))}
+                {rows.length === 0 && <TableEmpty colSpan={5} icon="receipt" title="No payments on this date">Pick another date, or record a payment from a loan.</TableEmpty>}
+              </tbody>
+            </table>
+          </TableWrap>
         </>
       )}
     </div>

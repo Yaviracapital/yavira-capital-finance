@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getLoan, listInstallments } from '../../data/read'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { callCommand, newRequestId } from '../../lib/commandApi'
 import { validateScheduleLines } from '../../engine/scheduleEngine'
 import { isInstallmentLocked } from '../../engine/scheduleEngine'
 import { sumMoney } from '../../engine/financialEngine'
-import { BackLink, cleanMoneyInput, ErrorNote, Loading, Money, PageHeader } from '../../components/ui'
+import { BackLink, cleanMoneyInput, ErrorNote, Loading, Money, PageHeader, TableEmpty, TableWrap } from '../../components/ui'
 import { formatDateDMY } from '../../utils/date'
 import type { LoanInstallmentRow, LoanRow } from '../../types/database.types'
 
@@ -75,16 +75,16 @@ function Editor({ loan, installments }: { loan: LoanRow; installments: LoanInsta
       <section className="card">
         <h2>Fixed — already paid or part-paid</h2>
         {locked.length === 0 ? <p className="muted">None yet: every installment can be changed.</p> : (
-          <table className="table">
-            <thead><tr><th>Due</th><th>Amount</th><th>Paid</th></tr></thead>
-            <tbody>{locked.map((i) => <tr key={i.id}><td>{formatDateDMY(i.due_date)}</td><td><Money value={i.installment_amount} /></td><td><Money value={i.amount_paid} /></td></tr>)}</tbody>
-          </table>
+          <TableWrap><table className="table">
+            <thead><tr><th>Due</th><th className="num">Amount</th><th className="num">Paid</th></tr></thead>
+            <tbody>{locked.map((i) => <tr key={i.id}><td>{formatDateDMY(i.due_date)}</td><td className="num"><Money value={i.installment_amount} /></td><td className="num"><Money value={i.amount_paid} /></td></tr>)}</tbody>
+          </table></TableWrap>
         )}
       </section>
 
       <section className="card">
         <h2>Installments you can change</h2>
-        <table className="table">
+        <TableWrap><table className="table">
           <thead><tr><th>Due date</th><th>Amount (₹)</th><th /></tr></thead>
           <tbody>
             {rows.map((r, idx) => (
@@ -92,27 +92,30 @@ function Editor({ loan, installments }: { loan: LoanRow; installments: LoanInsta
                 <td><input aria-label={`Due date ${idx + 1}`} type="date" value={r.date} onChange={(e) => setRow(r.key, { date: e.target.value })} required /></td>
                 <td><input aria-label={`Amount ${idx + 1}`} inputMode="decimal" value={r.amount} onChange={(e) => setRow(r.key, { amount: cleanMoneyInput(e.target.value) })} required /></td>
                 <td>
-                  <button type="button" className="secondary" disabled={Boolean(penalised(r.id))} title={penalised(r.id) ? 'Clear its penalty first' : undefined} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>Remove</button>
+                  <button type="button" className="secondary btn-sm" disabled={Boolean(penalised(r.id))} title={penalised(r.id) ? 'Clear its penalty first' : undefined} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>Remove</button>
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={3} className="muted">No installments left to schedule — add one.</td></tr>}
+            {rows.length === 0 && <TableEmpty colSpan={3} icon="calendar" title="No installments left to schedule">Add one below.</TableEmpty>}
           </tbody>
-        </table>
+        </table></TableWrap>
         <button type="button" className="secondary" onClick={() => setRows([...rows, { key: `new-${rows.length}-${Date.now()}`, id: null, date: '', amount: '' }])}>Add installment</button>
       </section>
 
       <section className="card" aria-label="Resulting schedule">
         <h2>Result</h2>
-        <p>
+        <p className="report-summary">
           {preview.all.length} installments · schedule total <strong><Money value={sumMoney(preview.all.map((l) => l.amount).filter((a) => /^\d+(\.\d{1,2})?$/.test(a)))} /></strong> · required <strong><Money value={loan.total_repayment} /></strong>
           {preview.check.difference && Number(preview.check.difference) !== 0 && <span className="error"> · difference ₹{preview.check.difference}</span>}
         </p>
         {preview.check.issues.map((i, k) => <p key={k} role="alert" className="error">{i.message}</p>)}
-        <label htmlFor="reason">Reason for the change *</label>
+        <label htmlFor="reason">Reason for the change<span className="req" aria-hidden="true">*</span></label>
         <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Customer asked to move the 2nd and 3rd installments" required minLength={3} maxLength={300} />
         <ErrorNote message={error} />
-        <button type="submit" disabled={busy || !preview.check.ok || reason.trim().length < 3}>{busy ? 'Saving…' : 'Save corrected schedule'}</button>
+        <div className="form-actions" style={{ marginTop: '0.8rem' }}>
+          <button type="submit" disabled={busy || !preview.check.ok || reason.trim().length < 3}>{busy ? 'Saving…' : 'Save corrected schedule'}</button>
+          <Link className="btn secondary" to={`/loans/${loan.id}`}>Cancel</Link>
+        </div>
         <p className="muted small">The old schedule is kept in the loan's history. No money moves.</p>
       </section>
     </form>

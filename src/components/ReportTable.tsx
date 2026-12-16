@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { downloadXlsx, printTableAsPdf, type ExportCell, type ExportTable } from '../utils/tableExport'
 import { BRAND } from '../config/brand'
+import { Icon } from './ui'
 
 export interface ReportColumn<T> {
   header: string
@@ -19,17 +20,17 @@ export function ReportTable<T>({ title, columns, rows, rowKey, summary, emptyTex
   }
   return (
     <section>
-      <div className="actions no-print">
-        <button type="button" className="secondary" disabled={rows.length === 0} onClick={() => downloadXlsx(table())}>Download Excel</button>
-        <button type="button" className="secondary" disabled={rows.length === 0} onClick={() => printTableAsPdf(table())}>Download PDF</button>
+      <div className="actions no-print report-actions">
+        <button type="button" className="secondary" disabled={rows.length === 0} onClick={() => downloadXlsx(table())}><Icon name="download" size={15} />Download Excel</button>
+        <button type="button" className="secondary" disabled={rows.length === 0} onClick={() => printTableAsPdf(table())}><Icon name="download" size={15} />Download PDF</button>
       </div>
       {summary && <div className="report-summary">{summary}</div>}
-      <div className="table-scroll">
+      <div className="table-wrap">
         <table className="table">
           <thead><tr>{columns.map((c) => <th key={c.header} className={c.align === 'right' ? 'num' : undefined}>{c.header}</th>)}</tr></thead>
           <tbody>
             {rows.map((r) => <tr key={rowKey(r)}>{columns.map((c) => <td key={c.header} className={c.align === 'right' ? 'num' : undefined}>{c.render(r)}</td>)}</tr>)}
-            {rows.length === 0 && <tr><td colSpan={columns.length} className="muted">{emptyText}</td></tr>}
+            {rows.length === 0 && <tr className="table-empty"><td colSpan={columns.length}><div className="empty-state"><span className="empty-icon"><Icon name="list" size={24} /></span><h3>{emptyText}</h3></div></td></tr>}
           </tbody>
         </table>
       </div>

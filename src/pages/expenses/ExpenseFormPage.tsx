@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getExpense, listExpenseCategories } from '../../data/read'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { callCommand, newRequestId } from '../../lib/commandApi'
@@ -39,19 +39,20 @@ function ExpenseForm({ categories, existing, editing }: { categories: ExpenseCat
     }
   }
   return (
-    <form className="card" onSubmit={submit}>
-      <BackLink to="/expenses">Expenses</BackLink>
-      <PageHeader title={editing ? 'Edit expense' : 'Add expense'} subtitle="Saved expenses reduce Business Cash on their date." />
+    <div>
+    <BackLink to="/expenses">Expenses</BackLink>
+    <PageHeader title={editing ? 'Edit expense' : 'Add expense'} subtitle="Saved expenses reduce Business Cash on their date." />
+    <form className="card form-card" onSubmit={submit}>
       <div className="form-grid">
-        <Field label="Date *" htmlFor="expenseDate"><input id="expenseDate" type="date" value={v.expenseDate} onChange={(e) => setV({ ...v, expenseDate: e.target.value })} required /></Field>
-        <Field label="Category *" htmlFor="categoryId">
+        <Field label="Date" htmlFor="expenseDate" required><input id="expenseDate" type="date" value={v.expenseDate} onChange={(e) => setV({ ...v, expenseDate: e.target.value })} required /></Field>
+        <Field label="Category" htmlFor="categoryId" required>
           <select id="categoryId" value={v.categoryId} onChange={(e) => setV({ ...v, categoryId: e.target.value })} required>
             <option value="">Select…</option>
             {usable.map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? '' : ' (inactive)'}</option>)}
           </select>
         </Field>
-        <Field label="Amount (₹) *" htmlFor="amount"><input id="amount" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: cleanMoneyInput(e.target.value) })} required /></Field>
-        <Field label="Paid by *" htmlFor="paymentMode">
+        <Field label="Amount (₹)" htmlFor="amount" required><input id="amount" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: cleanMoneyInput(e.target.value) })} required /></Field>
+        <Field label="Paid by" htmlFor="paymentMode" required>
           <select id="paymentMode" value={v.paymentMode} onChange={(e) => setV({ ...v, paymentMode: e.target.value as PaymentMode })}>
             {COLLECTION_PAYMENT_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -59,7 +60,11 @@ function ExpenseForm({ categories, existing, editing }: { categories: ExpenseCat
         <Field label="Description" htmlFor="description"><input id="description" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} maxLength={300} /></Field>
       </div>
       <ErrorNote message={error} />
-      <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</button>
+      <div className="form-actions">
+        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</button>
+        <Link className="btn secondary" to="/expenses">Cancel</Link>
+      </div>
     </form>
+    </div>
   )
 }

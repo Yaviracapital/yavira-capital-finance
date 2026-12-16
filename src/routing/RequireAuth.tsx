@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useAuth } from '../auth/AuthContext'
+import { BrandLoader } from '../components/ui'
 import { LoginPage } from '../pages/auth/LoginPage'
 import { ChangePasswordPage } from '../pages/auth/ChangePasswordPage'
 
@@ -7,7 +8,7 @@ import { ChangePasswordPage } from '../pages/auth/ChangePasswordPage'
  *  the Change Password screen until it sets its own password. */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { currentUser, loading } = useAuth()
-  if (loading) return <p role="status" className="center-note">Loading…</p>
+  if (loading) return <BrandLoader />
   if (!currentUser) return <LoginPage />
   if (currentUser.must_change_password) return <ChangePasswordPage />
   return <>{children}</>

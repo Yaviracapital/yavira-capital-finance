@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
+import { DialogProvider } from './components/ui'
 import { AppShell } from './components/layout/AppShell'
 import { RequireAuth } from './routing/RequireAuth'
 import { RequireRole } from './routing/RequireRole'
@@ -37,6 +38,7 @@ export default function App() {
   if (!isFirebaseConfigured) return <NotConfiguredPage missing={missingFirebaseConfig} />
   return (
     <AuthProvider>
+      <DialogProvider>
       <BrowserRouter>
         <Routes>
           <Route element={<RequireAuth><AppShell /></RequireAuth>}>
@@ -72,6 +74,7 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      </DialogProvider>
     </AuthProvider>
   )
 }
