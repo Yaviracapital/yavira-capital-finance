@@ -24,11 +24,13 @@ setup. Most steps need **your** Google, Vercel and GitHub accounts, so they are 
 | Authentication | Email/Password enabled; **open sign-up disabled** (`disabledUserSignup: true`, verified through the API); MFA off |
 | Security rules | **Deployed and verified**: the live ruleset text is identical to `firestore.rules`; an anonymous visitor is refused on all 14 business collections (`npm run check:setup`) |
 | Web app | Registered as `yavira-web` (app id `1:816455521738:web:ed8d782e436b0ecf0feb33`); config values are in the Firebase console |
-| First DB_Admin | **Not created yet** |
+| First DB_Admin | Created (Login ID `DB_Admin`, one-time password, must change at first sign-in). Verified: signs in, reads own profile, a direct database write is refused (403) |
 | Billing (Blaze), budget alert, point-in-time recovery, backups | **Not done yet** (PITR is currently disabled; needs Blaze) |
 | API-key restriction to Yavira domains | **Not done yet** (do it once the Vercel domain exists) |
 | Setup service-account key | Was used once for the steps above. **Delete it** (Google Cloud → IAM → Service accounts → Keys) and create a fresh key only for Vercel |
-| Vercel project | **Not created yet** (needs Yavira's own Vercel account/team) |
+| Vercel project | **Live:** <https://yavira-capital-finance.vercel.app> (Yavira's own Vercel account; Hobby plan: move to **Pro** for commercial use). Production only: six `VITE_FIREBASE_*` variables and `FIREBASE_SERVICE_ACCOUNT_KEY` (Sensitive) |
+| Live checks done | Sign-in page renders in a real browser; wrong password gives the generic message; `/api/command`: GET 405, no token 401, bad token 401, real sign-in then unknown command 404 and empty `createCustomer` 400 (validation, writes nothing); security headers present; no private key in the public bundle |
+| Firebase authorized domains | `yavira-capital-finance.vercel.app` added |
 
 ## 1. Firebase project (Google account)
 
