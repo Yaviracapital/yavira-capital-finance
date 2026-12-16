@@ -54,7 +54,7 @@ function ProfileForm({ profile }: { profile: BusinessProfileRow | null }) {
   }
 
   return (
-    <form className="card" onSubmit={save} aria-label="Business details">
+    <form className="card form-card" onSubmit={save} aria-label="Business details">
       <h2>Business details</h2>
       <p className="muted small">Printed at the top of every receipt. Receipts always show the current details when opened or printed, including old ones.</p>
       <Field label="Business name" htmlFor="displayName"><input id="displayName" value={v.displayName} onChange={(e) => set('displayName', e.target.value)} required maxLength={80} /></Field>

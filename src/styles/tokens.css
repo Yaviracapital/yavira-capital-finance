@@ -1,0 +1,94 @@
+/*
+ * Yavira Capital design tokens: the single source of colour, type, radius, shadow and layout metrics.
+ * Components never hard-code these values.
+ *
+ * The five brand colours below are copied EXACTLY from the official Yavira Capital Brand Kit
+ * (brand sheet: "Colours"). Everything else is a tint or shade of those five, computed with
+ * color-mix(), so the whole interface follows the brand if a brand colour is ever corrected.
+ * src/config/brand.ts repeats the five hex values for non-CSS uses; brand.test.ts fails if the two drift apart.
+ */
+:root {
+  color-scheme: light;
+
+  /* ---------- Official brand colours (brand kit) ---------- */
+  --marigold: #F2A93B;   /* Marigold: symbol, highlights */
+  --terracotta: #C4532D; /* Terracotta: primary action, accents */
+  --plum: #3A1230;       /* Kumkum Plum: text, dark backgrounds */
+  --cream: #FFF6EA;      /* Chai Cream: light backgrounds */
+  --tulsi: #2F6B4F;      /* Tulsi Green: support, trust cues */
+
+  /* ---------- Derived shades ---------- */
+  --plum-950: color-mix(in srgb, var(--plum) 74%, black);
+  --plum-900: var(--plum);
+  --plum-800: color-mix(in srgb, var(--plum) 90%, var(--terracotta));
+  --plum-700: color-mix(in srgb, var(--plum) 82%, var(--terracotta));
+  --plum-600: color-mix(in srgb, var(--plum) 70%, var(--terracotta));
+  --terracotta-dark: color-mix(in srgb, var(--terracotta) 86%, black);
+  --terracotta-text: color-mix(in srgb, var(--terracotta) 86%, var(--plum)); /* terracotta as TEXT on light: keeps 4.5:1 on white and cream */
+  --terracotta-soft: color-mix(in srgb, var(--terracotta) 10%, white);
+  --marigold-soft: color-mix(in srgb, var(--marigold) 24%, white);
+  --tulsi-soft: color-mix(in srgb, var(--tulsi) 11%, white);
+
+  /* ---------- Surfaces & lines ---------- */
+  --bg: var(--cream);                                           /* page background */
+  --surface: #ffffff;                                           /* cards, tables, top bar */
+  --surface-2: color-mix(in srgb, var(--cream) 42%, white);     /* table headers, footers, hover */
+  --surface-3: color-mix(in srgb, var(--plum) 5%, var(--cream)); /* chips, tracks, pressed */
+  --line: color-mix(in srgb, var(--plum) 11%, var(--cream));
+  --line-strong: color-mix(in srgb, var(--plum) 24%, var(--cream));
+
+  --line-soft: color-mix(in srgb, var(--plum) 6%, white);       /* row separators inside cards */
+
+  /* ---------- On dark (sidebar, hero, sign-in panel) ---------- */
+  --on-dark: var(--cream);
+  --on-dark-2: color-mix(in srgb, var(--cream) 80%, var(--plum));
+  --on-dark-3: color-mix(in srgb, var(--cream) 52%, var(--plum));
+  --rule-dark: color-mix(in srgb, var(--cream) 12%, transparent);
+  --hover-dark: color-mix(in srgb, var(--cream) 8%, transparent);
+  --glow: color-mix(in srgb, var(--marigold) 30%, transparent);
+  --overlay: color-mix(in srgb, var(--plum-950) 58%, transparent);
+
+  /* ---------- Text ---------- */
+  --text: var(--plum);
+  --text-2: color-mix(in srgb, var(--plum) 82%, white);
+  --muted: color-mix(in srgb, var(--plum) 66%, white);          /* 5:1 on white and on cream */
+  --faint: color-mix(in srgb, var(--plum) 46%, white);          /* placeholders, chevrons, decoration only */
+
+  /* ---------- Interactive ---------- */
+  --primary: var(--terracotta);
+  --primary-hover: var(--terracotta-dark);
+  --primary-soft: var(--terracotta-soft);
+  --icon-bg: color-mix(in srgb, var(--plum) 7%, white);         /* neutral icon chips: terracotta stays reserved for actions */
+  --icon-fg: var(--plum);
+  --focus: color-mix(in srgb, var(--marigold) 45%, transparent);
+
+  /* ---------- Status ---------- */
+  --ok: var(--tulsi);
+  --ok-soft: var(--tulsi-soft);
+  --warn: color-mix(in srgb, var(--marigold) 35%, var(--plum));
+  --warn-soft: color-mix(in srgb, var(--marigold) 22%, white);
+  --bad: #B42318;       /* functional red: the kit has none, and terracotta must stay distinguishable from "danger" */
+  --bad-soft: color-mix(in srgb, var(--bad) 9%, white);
+  --info: var(--plum-700);
+  --info-soft: color-mix(in srgb, var(--plum) 7%, white);
+
+  /* ---------- Shape & depth ---------- */
+  --radius-lg: 16px;
+  --radius: 12px;
+  --radius-sm: 9px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgba(58, 18, 48, 0.05);
+  --shadow: 0 1px 2px rgba(58, 18, 48, 0.04), 0 6px 20px rgba(58, 18, 48, 0.06);
+  --shadow-lg: 0 12px 40px rgba(58, 18, 48, 0.22);
+
+  /* ---------- Type (brand kit: Lexend for headings and figures, Hind for body) ---------- */
+  --font: 'Hind', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-display: 'Lexend', 'Hind', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* ---------- Layout ---------- */
+  --sidebar-w: 248px;
+  --sidebar-w-collapsed: 72px;
+  --topbar-h: 64px;
+  --bottomnav-h: 62px;
+  --content-max: 1480px;
+}

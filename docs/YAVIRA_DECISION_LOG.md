@@ -13,7 +13,7 @@ Sign-off rule: Phase 1 does not start until every item marked **BLOCKER** is `DE
 
 | ID | Decision | IM today | Options | Recommended default | Owner decision | Status |
 |---|---|---|---|---|---|---|
-| A-1 **BLOCKER** | Legal/display name, short name, logo (SVG/PNG), colours | "IM Enterprises Finance", `public/logo.png` (1.1 MB), hard-coded in ~30 files | Supply assets; one `brand.ts` drives all text | Provide logo ≤200 KB + 2 brand colours | INPUT NEEDED: logo file (≤200 KB), brand name, 2 colours | OPEN |
+| A-1 **BLOCKER** | Legal/display name, short name, logo (SVG/PNG), colours | "IM Enterprises Finance", `public/logo.png` (1.1 MB), hard-coded in ~30 files | Supply assets; one `brand.ts` drives all text | Provide logo ≤200 KB + 2 brand colours | DECIDED 2026-12-16: the official Yavira Capital Brand Kit was supplied. Name "Yavira Capital"; palette Marigold #F2A93B, Terracotta #C4532D, Kumkum Plum #3A1230, Chai Cream #FFF6EA, Tulsi Green #2F6B4F; fonts Lexend (headings) and Hind (body); logo files as in docs/BRAND.md | DONE |
 | A-2 **BLOCKER** | Is Yavira legally and operationally independent of IM (separate owner, accounts, data)? May this code be reused for it? | Repo has no licence field | Same owner (reuse OK) · different owner (need written permission) | Confirm same owner or obtain written licence | Same owner runs both IM and Yavira (confirmed by the owner, 2026-12-16); reuse of the IM code for Yavira is permitted. Separate accounts, data and credentials still apply (H-1) | DECIDED |
 | A-3 | Domain and email | Only `*.vercel.app` | Custom domain (e.g. app.<yavira domain>) | Buy/point a domain before UAT | INPUT NEEDED: the domain name to use | OPEN |
 | A-4 | ID prefixes for codes | `CUST- LOAN- RCPT- INV- WDR- POOL- CONS- PARTNER-` | Keep, or Yavira-specific (e.g. `YC-L-`) | Keep format `PREFIX-000001`, change prefix letters | Accepted recommended default (owner, 2026-12-16) | DECIDED |
@@ -122,7 +122,7 @@ Sign-off rule: Phase 1 does not start until every item marked **BLOCKER** is `DE
 * **E-5 = (b)** adds a server layer before collections can be built.
 * **F-1** may add mandatory fields, documents or caps and should be answered before the data model is frozen.
 
-## Blockers still open: A-1 (assets), F-1 (compliance advice)
+## Blockers still open: F-1 (compliance advice). A-1 (brand assets) is resolved: see docs/BRAND.md
 
 Decided on 2026-12-16 by accepting the recommended defaults: B-1 flat interest amount (parity with IM), B-2 daily/weekly/monthly/fixed dates (no 10-day), B-3 equal or manual amounts, B-4 one payment → one installment (no advance) for MVP, E-5 server-side money writes, E-7 generated one-time admin secret, E-1 four roles, plus the non-blocking items marked DECIDED. C-1, D-1 and E-2 were answered by the owner (all No) — see "Scope consequences" below.
 

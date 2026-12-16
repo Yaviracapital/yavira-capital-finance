@@ -33,6 +33,20 @@ for (let i = 0; i < 60 && !serverLog.includes('Local'); i++) await new Promise((
 
 const results = []
 const check = (name, ok, detail = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  -> ${detail}`}`) }
+// Optional: SHOTS_DIR=/some/dir npm run e2e:smoke also saves full-page screenshots of every screen at desktop, tablet and phone widths.
+const SHOTS = process.env.SHOTS_DIR
+const VIEWPORTS = { desktop: { width: 1440, height: 900 }, tablet: { width: 820, height: 1180 }, mobile: { width: 390, height: 844 } }
+async function shoot(page, name, vps = Object.keys(VIEWPORTS)) {
+  if (!SHOTS) return
+  // Size the viewport to the whole page instead of using fullPage, so sticky/fixed parts (sidebar, bottom bar) are drawn as a user sees them.
+  for (const vp of vps) {
+    await page.setViewportSize(VIEWPORTS[vp]); await page.waitForTimeout(350)
+    const h = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, innerHeight))
+    await page.setViewportSize({ width: VIEWPORTS[vp].width, height: Math.min(h, 6000) }); await page.waitForTimeout(250)
+    await page.screenshot({ path: `${SHOTS}/${vp}-${name}.png` })
+  }
+  await page.setViewportSize(VIEWPORTS.desktop)
+}
 let browser
 try {
   browser = await chromium.launch()
@@ -44,6 +58,7 @@ try {
   await login(p, 'staff')
   await p.waitForSelector('text=Set your password')
   check('Staff with a setup code is forced to the Change Password screen', true)
+  await shoot(p, 'auth-set-password')
   await p.fill('#np', 'MyOwn-Password-9'); await p.fill('#cp', 'MyOwn-Password-9'); await p.click('button:has-text("Save password")')
   await p.waitForSelector('text=Please sign in with your new password')
   check('After choosing a password Staff is signed out with a clear notice', true)
@@ -116,8 +131,11 @@ try {
   await a.waitForSelector('text=Welcome')
   await a.goto(loanUrl)
   await a.waitForSelector('h1:has-text("LOAN-000001")')
-  a.on('dialog', (d) => d.accept())
   await a.locator('button:has-text("Reverse")').click()
+  await a.keyboard.press('Escape')
+  check('Escape closes the confirmation without reversing anything', (await a.locator('.modal').count()) === 0 && (await a.locator('td:has-text("RCPT-000001")').count()) > 0)
+  await a.locator('button:has-text("Reverse")').click()
+  await a.click('.modal button:has-text("Reverse payment")')
   await a.waitForSelector('text=No payments yet')
   check('DB_Admin reverses the payment; outstanding returns to 36,000', (await a.textContent('body')).includes('36,000.00'))
 
@@ -163,11 +181,12 @@ try {
   await m.reload()
   await m.waitForSelector('text=Owner drawing for travel')
   check('A Manager sees the manual entry but no Reverse button', (await m.locator('button:has-text("Reverse")').count()) === 0)
-  a.removeAllListeners('dialog')
-  a.on('dialog', (d) => d.accept('entered by mistake'))
   await a.goto(`${BASE}/cash-ledger`)
   await a.waitForSelector('text=Owner drawing for travel')
   await a.locator('tr:has-text("Owner drawing for travel") button:has-text("Reverse")').click()
+  check('Reversing a ledger entry asks for a reason before anything happens', await a.locator('.modal button:has-text("Reverse entry")').isDisabled())
+  await a.fill('#dlg-input', 'entered by mistake')
+  await a.click('.modal button:has-text("Reverse entry")')
   await a.waitForSelector('tr:has-text("Owner drawing for travel") .badge:has-text("reversed")')
   const back675 = await a.waitForSelector('text=67,500.00', { timeout: 8000 }).then(() => true, () => false)
   check('DB_Admin reverses the drawing; Business Cash returns to 67,500', back675)
@@ -195,6 +214,7 @@ try {
   await a.locator('tr:has-text("New Helper") a:has-text("Manage")').click()
   await a.waitForSelector('button:has-text("Reset password")')
   await a.click('button:has-text("Delete user")')
+  await a.click('.modal button:has-text("Delete user")')
   await a.waitForSelector('h1:has-text("Users")')
   check('DB_Admin deletes the user; they disappear from the list', (await a.locator('tr:has-text("New Helper")').count()) === 0)
 
@@ -259,10 +279,11 @@ try {
   check('Staff can open reports', true)
 
   // 11. Penalties, WhatsApp buttons, cash ledger export
-  m.on('dialog', (d) => d.accept('300'))
   await m.goto(loanUrl)
   await m.waitForSelector('h1:has-text("LOAN-000001")')
   await m.locator('tr:has-text("₹16,000.00") button:has-text("Set")').first().click()
+  await m.fill('#dlg-input', '300')
+  await m.click('.modal button:has-text("Save penalty")')
   await m.waitForSelector('text=Penalties recorded')
   const loanText = await m.textContent('body')
   check('A Manager records a penalty of 300; it is shown but outstanding stays 36,000', loanText.includes('Penalties recorded') && loanText.includes('300.00') && loanText.includes('36,000.00'))
@@ -336,6 +357,132 @@ try {
   await a.click('button:has-text("Save details")')
   await a.waitForSelector('[role="alert"]')
   check('A phone number with letters is refused with a message', true)
+
+  // 14. Branding and responsive shell
+  await a.setViewportSize({ width: 1440, height: 900 })
+  await a.goto(loanUrl)
+  await a.waitForSelector('h1:has-text("LOAN-000001")')
+  const brand = await a.evaluate(async () => {
+    const px = (sel) => document.querySelector(sel)
+    const logo = px('.brand-wordmark'); await (logo.decode?.().catch(() => {}))
+    const btn = [...document.querySelectorAll('.page button, .page a.btn')].find((b) => !b.classList.contains('secondary'))
+    return {
+      sidebarW: Math.round(px('.sidebar').getBoundingClientRect().width),
+      logoOk: logo.naturalWidth > 0, logoRatio: +(logo.getBoundingClientRect().width / logo.getBoundingClientRect().height).toFixed(2), logoNatRatio: +(logo.naturalWidth / logo.naturalHeight).toFixed(2),
+      bodyBg: getComputedStyle(document.body).backgroundColor, sidebarBg: getComputedStyle(px('.sidebar')).backgroundImage.slice(0, 40),
+      h1Font: getComputedStyle(px('h1')).fontFamily, bodyFont: getComputedStyle(document.body).fontFamily,
+      primaryBg: getComputedStyle(btn).backgroundColor, title: document.title,
+      icons: [...document.querySelectorAll('link[rel~=icon], link[rel=apple-touch-icon]')].map((l) => l.getAttribute('href')),
+    }
+  })
+  check('Sidebar keeps its full width on a long page at desktop width', brand.sidebarW === 248, String(brand.sidebarW))
+  check('Official logo loads in the sidebar and keeps its aspect ratio', brand.logoOk && Math.abs(brand.logoRatio - brand.logoNatRatio) < 0.05, JSON.stringify([brand.logoRatio, brand.logoNatRatio]))
+  check('Page background is Chai Cream (#FFF6EA)', brand.bodyBg === 'rgb(255, 246, 234)', brand.bodyBg)
+  check('Primary buttons are Terracotta (#C4532D)', brand.primaryBg === 'rgb(196, 83, 45)', brand.primaryBg)
+  check('Headings use Lexend and body text uses Hind', brand.h1Font.includes('Lexend') && brand.bodyFont.includes('Hind'), `${brand.h1Font} | ${brand.bodyFont}`)
+  check('Browser tab has the Yavira title and the official symbol as its icon', brand.title === 'Yavira Capital Finance' && brand.icons.every((h) => h.startsWith('/brand/yavira') || h.startsWith('/brand/favicon')) && brand.icons.length >= 2, JSON.stringify([brand.title, brand.icons]))
+  await a.click('.sidebar-collapse')
+  await a.waitForTimeout(400)
+  check('The sidebar collapses to an icon rail and remembers it after a reload', (await a.evaluate(() => Math.round(document.querySelector('.sidebar').getBoundingClientRect().width))) === 72)
+  await a.reload(); await a.waitForSelector('.sidebar')
+  check('Collapsed state persists across reloads', (await a.evaluate(() => Math.round(document.querySelector('.sidebar').getBoundingClientRect().width))) === 72)
+  await a.click('.sidebar-foot .sidebar-collapse'); await a.waitForTimeout(400)
+  await a.setViewportSize({ width: 390, height: 844 })
+  await a.waitForTimeout(300)
+  const phone = await a.evaluate(() => ({ nav: getComputedStyle(document.querySelector('.bottom-nav')).display, side: Math.round(document.querySelector('.sidebar').getBoundingClientRect().right), overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth }))
+  check('Phone: bottom navigation shows, the sidebar is off-screen, and nothing scrolls sideways', phone.nav === 'flex' && phone.side <= 0 && !phone.overflowX, JSON.stringify(phone))
+  await a.click('.bottom-nav button:has-text("Menu")')
+  await a.waitForTimeout(350)
+  check('Phone: the Menu button opens the full navigation drawer with the logo', (await a.evaluate(() => Math.round(document.querySelector('.sidebar').getBoundingClientRect().left))) === 0 && (await a.locator('.sidebar .nav-label:has-text("Cash ledger")').isVisible()))
+  await a.setViewportSize({ width: 1440, height: 900 })
+
+  // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
+  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/collections', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/users', '/users/new', '/audit-logs', '/settings']
+  const STAFF_DENIED = new Set(['/customers/new', '/loans/new', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
+  const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
+  const problems = []
+  for (const [roleName, page, allowedFn] of roles) {
+    const errors = []
+    const onErr = (e) => errors.push(String(e.message ?? e).slice(0, 120))
+    page.on('pageerror', onErr)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    for (const route of ALL) {
+      await page.goto(`${BASE}${route}`)
+      const allowed = allowedFn(route)
+      await page.waitForSelector(allowed ? 'main h1, main h2' : '.denied', { timeout: 15000 }).catch(() => problems.push(`${roleName} ${route}: nothing rendered`))
+      await page.waitForTimeout(250)
+      const denied = (await page.locator('.denied').count()) > 0
+      const body = await page.textContent('body')
+      if (denied === allowed) problems.push(`${roleName} ${route}: expected ${allowed ? 'access' : 'denial'}`)
+      if (/Missing or insufficient permissions|Something went wrong|undefined|NaN/.test(body)) problems.push(`${roleName} ${route}: error/garbage text on page`)
+    }
+    const navLabels = await page.locator('nav[aria-label="Main"] .nav-label').allTextContents()
+    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Settings']
+    if (JSON.stringify(navLabels) !== JSON.stringify(expectNav)) problems.push(`${roleName} sidebar shows ${navLabels.join(', ')}`)
+    if (roleName === 'DB_Admin') {
+      for (const w of [820, 390]) {
+        await page.setViewportSize({ width: w, height: 900 })
+        for (const route of ALL) {
+          await page.goto(`${BASE}${route}`); await page.waitForSelector('main h1, main h2'); await page.waitForTimeout(150)
+          if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) problems.push(`${w}px ${route}: page scrolls sideways`)
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
+    page.off('pageerror', onErr)
+    if (errors.length) problems.push(`${roleName}: uncaught errors ${errors.join(' | ')}`)
+  }
+  check(`All ${ALL.length} screens as DB_Admin, Manager and Staff: correct access, correct sidebar, no errors, no sideways scrolling on tablet or phone`, problems.length === 0, problems.slice(0, 6).join(' ;; '))
+
+  // Screenshots (opt-in)
+  if (SHOTS) {
+    const fresh = await newPage()
+    await fresh.goto(BASE); await fresh.waitForSelector('#username')
+    await shoot(fresh, 'auth-login')
+    await fresh.fill('#username', 'admin'); await fresh.fill('#password', 'wrong-password-1'); await fresh.click('button:has-text("Sign in")')
+    await fresh.waitForSelector('[role="alert"]'); await shoot(fresh, 'auth-login-error', ['desktop'])
+    const view = async (page, name, path, ready, vps) => { await page.goto(`${BASE}${path}`); if (ready) await page.waitForSelector(ready); await shoot(page, name, vps) }
+    console.log('DEBUG sidebar', JSON.stringify(await a.evaluate(() => { const e = document.querySelector('.sidebar'); const c = getComputedStyle(e); return { w: e.getBoundingClientRect().width, width: c.width, flex: c.flex, pos: c.position, collapsed: document.querySelector('.app').className, ls: localStorage.length, vw: innerWidth } })))
+    await view(a, 'dashboard', '/', 'h2:has-text("Welcome back")')
+    await view(a, 'customers', '/customers', 'td:has-text("Smoke Customer")')
+    await view(a, 'customer-new', '/customers/new', '#name')
+    await a.goto(`${BASE}/customers`); await a.click('a:has-text("Smoke Customer")'); await a.waitForSelector('h1:has-text("Smoke Customer")'); await shoot(a, 'customer-detail')
+    await view(a, 'loans', '/loans', 'td:has-text("LOAN-000001")')
+    await view(a, 'loan-new', '/loans/new', '#customerId')
+    await view(a, 'loan-detail', new URL(loanUrl).pathname, 'h1:has-text("LOAN-000001")')
+    await view(a, 'loan-correct-schedule', `${new URL(loanUrl).pathname}/correct-schedule`, 'h1:has-text("Correct schedule")')
+    await view(a, 'collections', '/collections', 'h1:has-text("Collections")')
+    await view(a, 'receipt', new URL(receiptUrl).pathname, 'text=Payment Receipt')
+    await view(a, 'expenses', '/expenses', 'h1:has-text("Expenses")')
+    await view(a, 'expense-new', '/expenses/new', 'h1')
+    await view(a, 'cash-ledger', '/cash-ledger', 'h1:has-text("Cash ledger")')
+    await view(a, 'reports', '/reports', 'h1:has-text("Reports")')
+    for (const r of ['collection-summary', 'payments', 'dues', 'loans', 'outstanding', 'customers', 'expenses']) await view(a, `report-${r}`, `/reports/${r}`, 'h1')
+    await view(a, 'users', '/users', 'h1:has-text("Users")')
+    await view(a, 'user-new', '/users/new', 'h1')
+    await a.goto(`${BASE}/users`); await a.locator('tbody a').first().click(); await a.waitForSelector('h1'); await shoot(a, 'user-edit')
+    await view(a, 'audit-logs', '/audit-logs', 'h1:has-text("Audit")')
+    await view(a, 'settings', '/settings', 'h1:has-text("Settings")')
+    await view(a, 'not-found', '/nope', 'h1')
+    await view(s2, 'staff-dashboard', '/', 'h2:has-text("Welcome back")')
+    await view(s2, 'staff-customers', '/customers', 'h1:has-text("Customers")')
+    await view(s2, 'staff-denied', '/users', 'text=Not allowed')
+    await view(m, 'manager-dashboard', '/', 'h2:has-text("Welcome back")')
+    // Interactive states
+    await a.goto(`${BASE}/`); await a.waitForSelector('h2:has-text("Welcome back")')
+    await a.click('button[aria-label="Account menu"]'); await a.waitForSelector('.account-menu'); await a.screenshot({ path: `${SHOTS}/desktop-account-menu.png` })
+    await a.keyboard.press('Escape')
+    await a.goto(loanUrl); await a.waitForSelector('h1:has-text("LOAN-000001")')
+    await a.locator('tr:has-text("16,000.00") button:has-text("Edit")').first().click(); await a.waitForSelector('.modal'); await a.waitForTimeout(400); await a.screenshot({ path: `${SHOTS}/desktop-dialog-prompt.png` })
+    await a.keyboard.press('Escape')
+    await a.locator('button:has-text("Delete loan")').click(); await a.waitForSelector('.modal'); await a.waitForTimeout(400); await a.screenshot({ path: `${SHOTS}/desktop-dialog-confirm.png` })
+    await a.keyboard.press('Escape')
+    await a.click('.sidebar-collapse'); await a.waitForTimeout(350); await a.screenshot({ path: `${SHOTS}/desktop-sidebar-collapsed.png` })
+    await a.click('.sidebar-foot .sidebar-collapse'); await a.waitForTimeout(300)
+    await a.setViewportSize(VIEWPORTS.mobile); await a.goto(`${BASE}/`); await a.waitForSelector('h2:has-text("Welcome back")')
+    await a.click('.bottom-nav button:has-text("Menu")'); await a.waitForTimeout(350); await a.screenshot({ path: `${SHOTS}/mobile-drawer.png` })
+    await a.setViewportSize(VIEWPORTS.desktop)
+  }
 } catch (e) {
   check('smoke run completed without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
 } finally {

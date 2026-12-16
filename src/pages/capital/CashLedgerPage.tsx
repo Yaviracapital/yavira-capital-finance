@@ -9,7 +9,7 @@ import { buildCollectionSplits } from '../../domain/collectionSplits'
 import { computeBusinessCash, computeDailyCapitalLedger, computeLiquidity, hideNettedDeletedPayments } from '../../engine/capitalEngine'
 import { moneyCell, ReportTable, type ReportColumn } from '../../components/ReportTable'
 import type { DailyCapitalLedgerRow } from '../../engine/capitalEngine'
-import { cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader } from '../../components/ui'
+import { cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader, Alert, EmptyState, StatCard, TableWrap, useDialogs } from '../../components/ui'
 import type { CapitalTransactionRow } from '../../types/database.types'
 import { formatDateDMY } from '../../utils/date'
 
@@ -56,20 +56,23 @@ export function CashLedgerPage() {
       <PageHeader title="Cash ledger" subtitle="Cash in and out of the business, day by day. Each day opens with the previous day's closing balance." />
       <ErrorNote message={error} />
       {loading ? <Loading /> : !data?.pool || !view ? (
-        <div className="card"><p>No cash has been recorded yet. The ledger starts with the first loan, expense or entry below.</p><ManualEntry canWrite={can(role, 'capitalLedger', 'create')} onSaved={reload} /></div>
+        <>
+          <div className="card"><EmptyState icon="trendingUp" title="No cash recorded yet">The ledger starts with the first loan, expense or cash entry below.</EmptyState></div>
+          <ManualEntry canWrite={can(role, 'capitalLedger', 'create')} onSaved={reload} />
+        </>
       ) : (
         <>
-          {view.liquidity.isWarning && <p role="alert" className="error"><strong>Low cash:</strong> Business Cash is below the minimum reserve of <Money value={data.pool.minimum_reserve} />.</p>}
+          {view.liquidity.isWarning && <Alert tone="error"><strong>Low cash:</strong> Business Cash is below the minimum reserve of <Money value={data.pool.minimum_reserve} />.</Alert>}
           <div className="stat-grid">
-            <div className="card"><span className="muted small">Business Cash</span><br /><strong><Money value={view.cash} /></strong></div>
-            <div className="card"><span className="muted small">Minimum reserve</span><br /><Money value={data.pool.minimum_reserve} /></div>
-            <div className="card"><span className="muted small">Available for new lending</span><br /><strong><Money value={view.liquidity.availableForLending} /></strong></div>
+            <StatCard label="Business cash" value={<Money value={view.cash} />} icon="trendingUp" tone="marigold" valueTone={view.liquidity.isWarning ? 'bad' : undefined} />
+            <StatCard label="Minimum reserve" value={<Money value={data.pool.minimum_reserve} />} icon="shield" />
+            <StatCard label="Available for new lending" value={<Money value={view.liquidity.availableForLending} />} icon="landmark" tone="ok" />
           </div>
           {can(role, 'capitalPools', 'update') && <ReserveForm current={data.pool.minimum_reserve} onSaved={reload} />}
           <ManualEntry canWrite={can(role, 'capitalLedger', 'create')} onSaved={reload} />
           <ManualEntriesList ledger={data.ledger} canReverse={can(role, 'capitalLedger', 'create') && role === 'DB_Admin'} onChanged={reload} />
-          <h2>Daily ledger</h2>
-          <div className="form-grid">
+          <section className="section"><h2>Daily ledger</h2></section>
+          <div className="toolbar">
             <div className="field"><label htmlFor="from">From</label><input id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
             <div className="field"><label htmlFor="to">To</label><input id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
           </div>
@@ -94,10 +97,11 @@ function ReserveForm({ current, onSaved }: { current: string; onSaved: () => voi
     }
   }
   return (
-    <form className="card actions" onSubmit={save}>
-      <label htmlFor="reserve">Minimum cash reserve (₹)</label>
-      <input id="reserve" inputMode="decimal" value={value} onChange={(e) => setValue(cleanMoneyInput(e.target.value))} />
-      <button type="submit">Save reserve</button>
+    <form className="card" onSubmit={save} aria-label="Minimum reserve">
+      <div className="toolbar" style={{ border: 0, boxShadow: 'none', padding: 0, margin: 0, background: 'none' }}>
+        <Field label="Minimum cash reserve (₹)" htmlFor="reserve" hint="Cash the business wants to keep. A warning shows when cash falls below it."><input id="reserve" inputMode="decimal" value={value} onChange={(e) => setValue(cleanMoneyInput(e.target.value))} /></Field>
+        <div className="actions"><button type="submit">Save reserve</button></div>
+      </div>
       <ErrorNote message={error} />
     </form>
   )
@@ -135,7 +139,7 @@ function ManualEntry({ canWrite, onSaved }: { canWrite: boolean; onSaved: () => 
         <Field label="What is this for?" htmlFor="entryDescription"><input id="entryDescription" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} required minLength={3} maxLength={300} /></Field>
       </div>
       <ErrorNote message={error} />
-      <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button>
+      <div className="form-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button></div>
     </form>
   )
 }
@@ -143,11 +147,12 @@ function ManualEntry({ canWrite, onSaved }: { canWrite: boolean; onSaved: () => 
 const MANUAL_LABEL: Record<string, string> = { additional_capital: 'Owner capital', owner_drawing: 'Owner drawing', other_income: 'Other income', other_expense: 'Other expense' }
 
 function ManualEntriesList({ ledger, canReverse, onChanged }: { ledger: CapitalTransactionRow[]; canReverse: boolean; onChanged: () => void }) {
+  const dialogs = useDialogs()
   const [error, setError] = useState<string | null>(null)
   const manual = ledger.filter((t) => t.reference_type === 'manual' && MANUAL_LABEL[t.type]).sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at))
   const reversed = new Set(ledger.filter((t) => t.reference_type === 'manual' && t.type.endsWith('_reversal')).map((t) => t.reference_id))
   async function reverse(entry: CapitalTransactionRow) {
-    const reason = window.prompt(`Reverse this ${MANUAL_LABEL[entry.type].toLowerCase()} of ${entry.amount}? Enter the reason (kept in the audit log):`)
+    const reason = await dialogs.prompt({ title: `Reverse this ${MANUAL_LABEL[entry.type].toLowerCase()}?`, message: `Amount: ${entry.amount}. The reason is kept in the audit log.`, label: 'Reason', confirmLabel: 'Reverse entry', required: true })
     if (!reason) return
     setError(null)
     try {
@@ -159,20 +164,22 @@ function ManualEntriesList({ ledger, canReverse, onChanged }: { ledger: CapitalT
   }
   if (manual.length === 0) return null
   return (
-    <section>
+    <section className="section">
       <h2>Manual entries</h2>
       <ErrorNote message={error} />
+      <TableWrap>
       <table className="table">
-        <thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Description</th><th /></tr></thead>
+        <thead><tr><th>Date</th><th>Type</th><th className="num">Amount</th><th>Description</th><th /></tr></thead>
         <tbody>
           {manual.map((t) => (
             <tr key={t.id} className={reversed.has(t.id) ? 'muted' : undefined}>
-              <td>{formatDateDMY(t.date)}</td><td>{MANUAL_LABEL[t.type]}</td><td><Money value={t.amount} /></td><td>{t.description}</td>
-              <td>{reversed.has(t.id) ? <span className="badge">reversed</span> : canReverse && <button type="button" className="secondary" onClick={() => void reverse(t)}>Reverse</button>}</td>
+              <td>{formatDateDMY(t.date)}</td><td>{MANUAL_LABEL[t.type]}</td><td className="num"><Money value={t.amount} /></td><td>{t.description}</td>
+              <td>{reversed.has(t.id) ? <span className="badge">reversed</span> : canReverse && <button type="button" className="secondary btn-sm" onClick={() => void reverse(t)}>Reverse</button>}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      </TableWrap>
     </section>
   )
 }

@@ -1,35 +1,41 @@
+import { lazy } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
+import { DialogProvider } from './components/ui'
 import { AppShell } from './components/layout/AppShell'
 import { RequireAuth } from './routing/RequireAuth'
 import { RequireRole } from './routing/RequireRole'
-import { DashboardPage } from './pages/dashboard/DashboardPage'
-import { CustomersListPage } from './pages/customers/CustomersListPage'
-import { CustomerFormPage } from './pages/customers/CustomerFormPage'
-import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
-import { LoansListPage } from './pages/loans/LoansListPage'
-import { LoanFormPage } from './pages/loans/LoanFormPage'
-import { LoanDetailPage } from './pages/loans/LoanDetailPage'
-import { SettingsPage } from './pages/settings/SettingsPage'
-import { CorrectSchedulePage } from './pages/loans/CorrectSchedulePage'
-import { CollectionsPage } from './pages/collections/CollectionsPage'
-import { ReceiptPage } from './pages/receipts/ReceiptPage'
-import { ExpensesPage } from './pages/expenses/ExpensesPage'
-import { ExpenseFormPage } from './pages/expenses/ExpenseFormPage'
-import { CashLedgerPage } from './pages/capital/CashLedgerPage'
-import { UsersPage } from './pages/users/UsersPage'
-import { UserCreatePage } from './pages/users/UserCreatePage'
-import { UserEditPage } from './pages/users/UserEditPage'
-import { AuditLogPage } from './pages/auditlogs/AuditLogPage'
-import { ReportsIndexPage } from './pages/reports/ReportsIndexPage'
-import { LoansReportPage, OutstandingReportPage, CustomersReportPage } from './pages/reports/LoanReports'
-import { DuesReportPage } from './pages/reports/DuesReportPage'
-import { PaymentsReportPage } from './pages/reports/PaymentsReportPage'
-import { CollectionSummaryPage } from './pages/reports/CollectionSummaryPage'
-import { ExpensesReportPage } from './pages/reports/ExpensesReportPage'
-import { NotFoundPage } from './pages/NotFoundPage'
 import { NotConfiguredPage } from './pages/NotConfiguredPage'
 import { isFirebaseConfigured, missingFirebaseConfig } from './lib/firebaseClient'
+
+// Each screen is its own chunk, loaded on first visit: the first page opens fast, especially on a phone.
+const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })))
+const CustomersListPage = lazy(() => import('./pages/customers/CustomersListPage').then((m) => ({ default: m.CustomersListPage })))
+const CustomerFormPage = lazy(() => import('./pages/customers/CustomerFormPage').then((m) => ({ default: m.CustomerFormPage })))
+const CustomerDetailPage = lazy(() => import('./pages/customers/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })))
+const LoansListPage = lazy(() => import('./pages/loans/LoansListPage').then((m) => ({ default: m.LoansListPage })))
+const LoanFormPage = lazy(() => import('./pages/loans/LoanFormPage').then((m) => ({ default: m.LoanFormPage })))
+const LoanDetailPage = lazy(() => import('./pages/loans/LoanDetailPage').then((m) => ({ default: m.LoanDetailPage })))
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const CorrectSchedulePage = lazy(() => import('./pages/loans/CorrectSchedulePage').then((m) => ({ default: m.CorrectSchedulePage })))
+const CollectionsPage = lazy(() => import('./pages/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })))
+const ReceiptPage = lazy(() => import('./pages/receipts/ReceiptPage').then((m) => ({ default: m.ReceiptPage })))
+const ExpensesPage = lazy(() => import('./pages/expenses/ExpensesPage').then((m) => ({ default: m.ExpensesPage })))
+const ExpenseFormPage = lazy(() => import('./pages/expenses/ExpenseFormPage').then((m) => ({ default: m.ExpenseFormPage })))
+const CashLedgerPage = lazy(() => import('./pages/capital/CashLedgerPage').then((m) => ({ default: m.CashLedgerPage })))
+const UsersPage = lazy(() => import('./pages/users/UsersPage').then((m) => ({ default: m.UsersPage })))
+const UserCreatePage = lazy(() => import('./pages/users/UserCreatePage').then((m) => ({ default: m.UserCreatePage })))
+const UserEditPage = lazy(() => import('./pages/users/UserEditPage').then((m) => ({ default: m.UserEditPage })))
+const AuditLogPage = lazy(() => import('./pages/auditlogs/AuditLogPage').then((m) => ({ default: m.AuditLogPage })))
+const ReportsIndexPage = lazy(() => import('./pages/reports/ReportsIndexPage').then((m) => ({ default: m.ReportsIndexPage })))
+const LoansReportPage = lazy(() => import('./pages/reports/LoanReports').then((m) => ({ default: m.LoansReportPage })))
+const OutstandingReportPage = lazy(() => import('./pages/reports/LoanReports').then((m) => ({ default: m.OutstandingReportPage })))
+const CustomersReportPage = lazy(() => import('./pages/reports/LoanReports').then((m) => ({ default: m.CustomersReportPage })))
+const DuesReportPage = lazy(() => import('./pages/reports/DuesReportPage').then((m) => ({ default: m.DuesReportPage })))
+const PaymentsReportPage = lazy(() => import('./pages/reports/PaymentsReportPage').then((m) => ({ default: m.PaymentsReportPage })))
+const CollectionSummaryPage = lazy(() => import('./pages/reports/CollectionSummaryPage').then((m) => ({ default: m.CollectionSummaryPage })))
+const ExpensesReportPage = lazy(() => import('./pages/reports/ExpensesReportPage').then((m) => ({ default: m.ExpensesReportPage })))
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
 
 export default function App() {
   // Never run against browser-only storage by accident (a deployment missing its env vars would look
@@ -37,6 +43,7 @@ export default function App() {
   if (!isFirebaseConfigured) return <NotConfiguredPage missing={missingFirebaseConfig} />
   return (
     <AuthProvider>
+      <DialogProvider>
       <BrowserRouter>
         <Routes>
           <Route element={<RequireAuth><AppShell /></RequireAuth>}>
@@ -72,6 +79,7 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      </DialogProvider>
     </AuthProvider>
   )
 }

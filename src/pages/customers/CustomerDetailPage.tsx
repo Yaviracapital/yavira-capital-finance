@@ -4,7 +4,7 @@ import { useAsyncData } from '../../hooks/useAsyncData'
 import { useAuth } from '../../auth/AuthContext'
 import { can } from '../../auth/roles'
 import { callCommand } from '../../lib/commandApi'
-import { BackLink, ErrorNote, Loading, Money, PageHeader, StatusBadge } from '../../components/ui'
+import { BackLink, ErrorNote, Loading, Money, PageHeader, StatusBadge, TableEmpty, TableWrap, useDialogs } from '../../components/ui'
 import { formatDateDMY } from '../../utils/date'
 import { useState } from 'react'
 
@@ -12,6 +12,7 @@ export function CustomerDetailPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const { role } = useAuth()
+  const dialogs = useDialogs()
   const { data, error, loading } = useAsyncData(async () => ({ customer: await getCustomer(id), loans: await listLoans(id) }), [id])
   const [actionError, setActionError] = useState<string | null>(null)
   if (loading) return <Loading />
@@ -20,7 +21,7 @@ export function CustomerDetailPage() {
   const liveLoans = loans.filter((l) => !l.deleted_at)
 
   async function remove() {
-    if (!window.confirm(`Delete ${c.name}? This cannot be undone from the app.`)) return
+    if (!(await dialogs.confirm({ title: `Delete ${c.name}?`, message: 'This cannot be undone from the app.', confirmLabel: 'Delete customer', danger: true }))) return
     try {
       await callCommand('deleteCustomer', { customerId: c.id })
       navigate('/customers')
@@ -50,16 +51,20 @@ export function CustomerDetailPage() {
           <dt>Notes</dt><dd>{c.notes ?? '—'}</dd>
         </dl>
       </div>
+      <section className="section">
       <h2>Loans</h2>
+      <TableWrap>
       <table className="table">
-        <thead><tr><th>Loan</th><th>Issued</th><th>Amount</th><th>Total repayment</th><th>Status</th></tr></thead>
+        <thead><tr><th>Loan</th><th>Issued</th><th className="num">Amount</th><th className="num">Total repayment</th><th>Status</th></tr></thead>
         <tbody>
           {liveLoans.map((l) => (
-            <tr key={l.id}><td><Link to={`/loans/${l.id}`}>{l.loan_code}</Link></td><td>{formatDateDMY(l.loan_issue_date)}</td><td><Money value={l.loan_amount} /></td><td><Money value={l.total_repayment} /></td><td><StatusBadge status={l.status} /></td></tr>
+            <tr key={l.id}><td><Link to={`/loans/${l.id}`}>{l.loan_code}</Link></td><td>{formatDateDMY(l.loan_issue_date)}</td><td className="num"><Money value={l.loan_amount} /></td><td className="num"><Money value={l.total_repayment} /></td><td><StatusBadge status={l.status} /></td></tr>
           ))}
-          {liveLoans.length === 0 && <tr><td colSpan={5} className="muted">No loans yet.</td></tr>}
+          {liveLoans.length === 0 && <TableEmpty colSpan={5} icon="landmark" title="No loans yet">Loans for this customer will be listed here.</TableEmpty>}
         </tbody>
       </table>
+      </TableWrap>
+      </section>
     </div>
   )
 }

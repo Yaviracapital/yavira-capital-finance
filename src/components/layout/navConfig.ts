@@ -1,21 +1,44 @@
 import type { Module } from '../../auth/roles'
+import type { IconName } from '../ui/Icon'
 
 export interface NavItem {
   to: string
   label: string
+  icon: IconName
   /** Module the item is gated on for view access; omitted = any signed-in role. */
   module?: Module
 }
+export interface NavGroup { label: string; items: NavItem[] }
 
-export const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Dashboard' },
-  { to: '/customers', label: 'Customers', module: 'customers' },
-  { to: '/loans', label: 'Loans', module: 'loans' },
-  { to: '/collections', label: 'Collections', module: 'collections' },
-  { to: '/expenses', label: 'Expenses', module: 'expenses' },
-  { to: '/cash-ledger', label: 'Cash ledger', module: 'capitalLedger' },
-  { to: '/reports', label: 'Reports', module: 'reports' },
-  { to: '/users', label: 'Users', module: 'users' },
-  { to: '/audit-logs', label: 'Audit log', module: 'auditLogs' },
-  { to: '/settings', label: 'Settings', module: 'settings' },
+export const NAV_GROUPS: NavGroup[] = [
+  { label: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: 'grid' }] },
+  {
+    label: 'Lending',
+    items: [
+      { to: '/customers', label: 'Customers', icon: 'users', module: 'customers' },
+      { to: '/loans', label: 'Loans', icon: 'landmark', module: 'loans' },
+      { to: '/collections', label: 'Collections', icon: 'wallet', module: 'collections' },
+    ],
+  },
+  {
+    label: 'Finance',
+    items: [
+      { to: '/expenses', label: 'Expenses', icon: 'banknote', module: 'expenses' },
+      { to: '/cash-ledger', label: 'Cash ledger', icon: 'trendingUp', module: 'capitalLedger' },
+      { to: '/reports', label: 'Reports', icon: 'barChart', module: 'reports' },
+    ],
+  },
+  {
+    label: 'Administration',
+    items: [
+      { to: '/users', label: 'Users', icon: 'userCog', module: 'users' },
+      { to: '/audit-logs', label: 'Audit log', icon: 'history', module: 'auditLogs' },
+      { to: '/settings', label: 'Settings', icon: 'settings', module: 'settings' },
+    ],
+  },
 ]
+
+export const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items)
+
+/** Items shown in the phone bottom bar; everything else is one tap away in the drawer. */
+export const BOTTOM_NAV_PATHS = ['/', '/customers', '/loans', '/collections']

@@ -60,7 +60,7 @@ export function DuesReportPage() {
     <div>
       <BackLink to="/reports">Reports</BackLink>
       <PageHeader title="Dues and overdue" />
-      <div className="form-grid">
+      <div className="toolbar">
         <div className="field"><label htmlFor="view">Show</label><select id="view" value={view} onChange={(e) => setView(e.target.value as 'range' | 'overdue')}><option value="range">Due in a date range</option><option value="overdue">All overdue</option></select></div>
         {view === 'range' && <>
           <div className="field"><label htmlFor="from">From</label><input id="from" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></div>

@@ -64,7 +64,7 @@ drops out of the Daily Ledger (IM had no such check). Pinned by the "closing equ
 ## Reports
 Reports are built from the ported engines (`collectionReportEngine`, `collectionCalendarEngine`) plus `src/domain/reportRows.ts`. Loan, outstanding, customer and dues figures read only OPEN installments:
 outstanding = Σ remaining amounts of unpaid/partial installments, which equals total repayment minus collections (a test pins the equivalence with `calculateOutstanding`), so the cost follows
-what is still owed, not all history. `utils/tableExport.ts` (Excel writer, print-to-PDF) is byte-identical to IM's. Excel cells for money are numbers (so Excel can sum them); the app never does arithmetic on them.
+what is still owed, not all history. `utils/tableExport.ts` (Excel writer, print-to-PDF) is IM's, with ONE presentation-only change: the printed PDF's stylesheet colours come from the Yavira brand kit (plum text, terracotta rule under the title, cream table header) instead of IM's blues; the Excel writer and all table logic are untouched. Excel cells for money are numbers (so Excel can sum them); the app never does arithmetic on them.
 IM's separate Daily/Monthly collection, Today's Due and Overdue pages are consolidated into Payments received, Collection summary and Dues/Overdue with date filters. Capital/partner reports are not ported (no investors).
 The PDF button uses the browser's print-to-PDF; it was not exercised by the automated browser test (the Excel download was).
 

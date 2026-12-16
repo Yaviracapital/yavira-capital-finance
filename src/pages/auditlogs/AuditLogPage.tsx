@@ -4,7 +4,7 @@ import { listAuditLogs, listUsers } from '../../data/read'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { businessDayStartUtc, todayInBusinessZone } from '../../domain/businessDate'
 import { describeAudit, diffAudit } from '../../domain/auditView'
-import { ErrorNote, Loading, PageHeader } from '../../components/ui'
+import { ErrorNote, Loading, PageHeader, Alert, TableEmpty, TableWrap } from '../../components/ui'
 import { formatDateTimeDMY } from '../../utils/date'
 
 const MAX_ROWS = 500
@@ -46,7 +46,7 @@ export function AuditLogPage() {
   return (
     <div>
       <PageHeader title="Audit log" subtitle="Every change in the system, who made it and when. Entries cannot be edited or deleted." />
-      <div className="form-grid">
+      <div className="toolbar">
         <div className="field"><label htmlFor="from">From</label><input id="from" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></div>
         <div className="field"><label htmlFor="to">To</label><input id="to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></div>
         <div className="field"><label htmlFor="module">Area</label><select id="module" value={module} onChange={(e) => setModule(e.target.value)}>{MODULES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
@@ -56,8 +56,9 @@ export function AuditLogPage() {
       <ErrorNote message={error} />
       {loading ? <Loading /> : (
         <>
-          {(data?.logs.length ?? 0) >= MAX_ROWS && <p role="alert" className="notice">Showing the latest {MAX_ROWS} entries in this period. Narrow the dates to see older ones.</p>}
+          {(data?.logs.length ?? 0) >= MAX_ROWS && <Alert tone="warn">Showing the latest {MAX_ROWS} entries in this period. Narrow the dates to see older ones.</Alert>}
           <p className="muted small">{rows.length} entr{rows.length === 1 ? 'y' : 'ies'}</p>
+          <TableWrap>
           <table className="table">
             <thead><tr><th>When</th><th>Who</th><th>What</th><th /></tr></thead>
             <tbody>
@@ -69,7 +70,7 @@ export function AuditLogPage() {
                     <tr>
                       <td>{formatDateTimeDMY(log.created_at)}</td><td>{who}</td>
                       <td>{desc.link ? <Link to={desc.link}>{desc.title}</Link> : desc.title}</td>
-                      <td>{changes.length > 0 && <button type="button" className="secondary" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : log.id)}>{expanded ? 'Hide' : 'Details'}</button>}</td>
+                      <td>{changes.length > 0 && <button type="button" className="secondary btn-sm" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : log.id)}>{expanded ? 'Hide' : 'Details'}</button>}</td>
                     </tr>
                     {expanded && (
                       <tr className="audit-detail"><td colSpan={4}>
@@ -82,9 +83,10 @@ export function AuditLogPage() {
                   </Fragment>
                 )
               })}
-              {rows.length === 0 && <tr><td colSpan={4} className="muted">No entries match.</td></tr>}
+              {rows.length === 0 && <TableEmpty colSpan={4} icon="history" title="No entries match">Try a wider date range or clear the filters.</TableEmpty>}
             </tbody>
           </table>
+          </TableWrap>
         </>
       )}
     </div>

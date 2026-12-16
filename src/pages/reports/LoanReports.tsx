@@ -41,7 +41,7 @@ export function LoansReportPage() {
     <div>
       <BackLink to="/reports">Reports</BackLink>
       <PageHeader title="Loans report" />
-      <div className="field"><label htmlFor="status">Status</label><select id="status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option><option value="active">Active</option><option value="overdue">Overdue</option><option value="closed">Closed</option></select></div>
+      <div className="toolbar"><div className="field"><label htmlFor="status">Status</label><select id="status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option><option value="active">Active</option><option value="overdue">Overdue</option><option value="closed">Closed</option></select></div></div>
       <ErrorNote message={error} />
       {loading ? <Loading /> : <ReportTable title="Loans report" columns={loanColumns} rows={rows} rowKey={(r) => r.loanId}
         summary={<p>{rows.length} loans · Lent <Money value={sumMoney(rows.map((r) => r.loanAmount))} /> · Collected <Money value={sumMoney(rows.map((r) => r.collected))} /> · Outstanding <strong><Money value={sumMoney(rows.map((r) => r.outstanding))} /></strong></p>} />}

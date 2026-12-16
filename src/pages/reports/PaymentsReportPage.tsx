@@ -35,7 +35,7 @@ export function PaymentsReportPage() {
     <div>
       <BackLink to="/reports">Reports</BackLink>
       <PageHeader title="Payments received" subtitle="Reversed payments are not included." />
-      <div className="form-grid">
+      <div className="toolbar">
         <div className="field"><label htmlFor="from">From</label><input id="from" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></div>
         <div className="field"><label htmlFor="to">To</label><input id="to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></div>
         <div className="field"><label htmlFor="mode">Mode</label><select id="mode" value={mode} onChange={(e) => setMode(e.target.value as PaymentMode | '')}><option value="">All modes</option>{COLLECTION_PAYMENT_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>

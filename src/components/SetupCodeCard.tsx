@@ -15,9 +15,9 @@ export function SetupCodeCard({ name, loginId, role, setupCode, phone, onDismiss
     }
   }
   return (
-    <section className="card" aria-label="One-time setup code">
+    <section className="card form-card" aria-label="One-time setup code">
       <h2>Give {name} these login details</h2>
-      <p className="notice">This one-time code is shown <strong>only now</strong> and is not stored. {name} must choose their own password at first sign-in.</p>
+      <div className="alert alert-warn" role="note"><div>This one-time code is shown <strong>only now</strong> and is not stored. {name} must choose their own password at first sign-in.</div></div>
       <dl className="kv">
         <dt>Application</dt><dd>{window.location.origin}</dd>
         <dt>Login ID</dt><dd>{loginId}</dd>
