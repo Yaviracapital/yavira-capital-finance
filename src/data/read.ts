@@ -2,7 +2,7 @@
 // Single-field filters only, so no composite indexes are needed; sorting is done in memory.
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { getDb } from '../lib/firebaseClient'
-import type { CollectionRow, CustomerRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
+import type { CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
 
 const live = <T extends { deleted_at?: string | null }>(rows: T[]) => rows.filter((r) => !r.deleted_at)
 const withId = <T>(d: { id: string; data: () => unknown }) => ({ id: d.id, ...(d.data() as object) }) as T
@@ -64,4 +64,47 @@ export async function getCollection(id: string): Promise<CollectionRow | undefin
 export async function getReceiptFor(collectionId: string): Promise<ReceiptRow | undefined> {
   const snap = await getDoc(doc(getDb(), 'receipts', `rcpt_${collectionId}`))
   return snap.exists() ? withId<ReceiptRow>(snap) : undefined
+}
+
+export async function listExpenseCategories(): Promise<ExpenseCategoryRow[]> {
+  const snap = await getDocs(collection(getDb(), 'expense_categories'))
+  return snap.docs.map((d) => withId<ExpenseCategoryRow>(d)).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function listExpenses(from: string, to: string): Promise<ExpenseRow[]> {
+  const snap = await getDocs(query(collection(getDb(), 'expenses'), where('expense_date', '>=', from), where('expense_date', '<=', to)))
+  return live(snap.docs.map((d) => withId<ExpenseRow>(d))).sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at))
+}
+
+export async function getExpense(id: string): Promise<ExpenseRow | undefined> {
+  const snap = await getDoc(doc(getDb(), 'expenses', id))
+  const row = snap.exists() ? withId<ExpenseRow>(snap) : undefined
+  return row && !row.deleted_at ? row : undefined
+}
+
+/** The single default pool (undefined until the first loan, expense or ledger entry creates it). Manager+ only (rules). */
+export async function getDefaultPool(): Promise<CapitalPoolRow | undefined> {
+  const snap = await getDocs(query(collection(getDb(), 'capital_pools'), where('is_default', '==', true)))
+  return snap.empty ? undefined : withId<CapitalPoolRow>(snap.docs[0])
+}
+
+/** The pool's whole ledger: Business Cash and every opening balance depend on the full history. Manager+ only (rules). */
+export async function listLedger(poolId: string): Promise<CapitalTransactionRow[]> {
+  const snap = await getDocs(query(collection(getDb(), 'capital_transactions'), where('capital_pool_id', '==', poolId)))
+  return snap.docs.map((d) => withId<CapitalTransactionRow>(d))
+}
+
+/** Collections (including reversed ones, which still exist) paid within a date range. */
+export async function listCollectionsBetween(from: string, to: string): Promise<CollectionRow[]> {
+  const snap = await getDocs(query(collection(getDb(), 'collections'), where('payment_date', '>=', from), where('payment_date', '<=', to)))
+  return snap.docs.map((d) => withId<CollectionRow>(d))
+}
+
+export async function listInstallmentsForLoans(loanIds: string[]): Promise<LoanInstallmentRow[]> {
+  const out: LoanInstallmentRow[] = []
+  for (let i = 0; i < loanIds.length; i += 30) {
+    const snap = await getDocs(query(collection(getDb(), 'loan_installments'), where('loan_id', 'in', loanIds.slice(i, i + 30))))
+    out.push(...snap.docs.map((d) => withId<LoanInstallmentRow>(d)))
+  }
+  return out
 }

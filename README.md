@@ -9,11 +9,13 @@ IM Enterprises Finance reference (see `docs/PORTING_NOTES.md`).
 **Phase 1 (foundation)** — done: scaffold, brand/business config, 3-role matrix, Firebase login + forced password change, first-admin bootstrap, CI, ported engines.
 
 **Phase 2 (lending core) — in progress**
-Done (tested): server command layer (customers, loans, collections, reversals, deletions) with audit log, ledger, receipt numbers and counters written
-in one transaction; read-only Firestore rules (browsers cannot write business data); customers, loans (schedule preview/edit/confirm), payments,
-receipts, collections-by-day and dashboard screens; a real-browser smoke test of the whole money flow.
-Still to build: expenses, owner-capital entry + cash ledger screens, reports and exports, user management screens (create-user command), audit-log screen,
-schedule correction after a loan is active, penalties, WhatsApp share buttons.
+Done (tested): server command layer (customers, loans, collections, reversals, deletions, expenses, categories, manual cash entries, minimum reserve)
+with audit log, ledger, receipt numbers and counters written in one transaction; read-only Firestore rules (browsers cannot write business data);
+screens for customers, loans (schedule preview/edit/confirm), payments, receipts, collections-by-day, expenses, the cash ledger (Business Cash, low-cash
+warning, Daily Ledger, owner-capital and other manual entries) and the dashboard; a real-browser smoke test (21 checks) of the main flow.
+Proven by test: the Daily Ledger's closing balance always equals Business Cash after any mix of loans, payments, reversals, expense edits/deletes and manual entries.
+Still to build: reports and exports, user management screens (create-user command), audit-log screen, schedule correction after a loan is active,
+penalties, WhatsApp share buttons. Open decision D-8: owner drawings / correcting a wrong manual cash entry.
 
 ## Architecture in one paragraph
 Browsers **read** Firestore directly (role-based rules) and **write only through** `POST /api/command` (`src/server/*`, bundled to `api/command.js`).

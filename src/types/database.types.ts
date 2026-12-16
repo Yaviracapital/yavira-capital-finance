@@ -158,8 +158,11 @@ export interface ExpenseRow {
   amount: string
   payment_mode: PaymentMode
   capital_pool_id: string | null
+  /** Which posting of this expense is current in the ledger (1 on create, +1 whenever amount/date changes). */
+  ledger_version: number
   created_by: string | null
   created_at: string
+  updated_at: string
   deleted_at: string | null
   deleted_by: string | null
 }

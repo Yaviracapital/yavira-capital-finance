@@ -12,6 +12,9 @@ import { LoanFormPage } from './pages/loans/LoanFormPage'
 import { LoanDetailPage } from './pages/loans/LoanDetailPage'
 import { CollectionsPage } from './pages/collections/CollectionsPage'
 import { ReceiptPage } from './pages/receipts/ReceiptPage'
+import { ExpensesPage } from './pages/expenses/ExpensesPage'
+import { ExpenseFormPage } from './pages/expenses/ExpenseFormPage'
+import { CashLedgerPage } from './pages/capital/CashLedgerPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { NotConfiguredPage } from './pages/NotConfiguredPage'
 import { isFirebaseConfigured, missingFirebaseConfig } from './lib/firebaseClient'
@@ -34,6 +37,10 @@ export default function App() {
             <Route path="/loans/new" element={<RequireRole module="loans" action="create"><LoanFormPage /></RequireRole>} />
             <Route path="/loans/:id" element={<RequireRole module="loans"><LoanDetailPage /></RequireRole>} />
             <Route path="/collections" element={<RequireRole module="collections"><CollectionsPage /></RequireRole>} />
+            <Route path="/expenses" element={<RequireRole module="expenses"><ExpensesPage /></RequireRole>} />
+            <Route path="/expenses/new" element={<RequireRole module="expenses" action="create"><ExpenseFormPage /></RequireRole>} />
+            <Route path="/expenses/:id/edit" element={<RequireRole module="expenses" action="update"><ExpenseFormPage /></RequireRole>} />
+            <Route path="/cash-ledger" element={<RequireRole module="capitalLedger"><CashLedgerPage /></RequireRole>} />
             <Route path="/receipts/:collectionId" element={<RequireRole module="receipts"><ReceiptPage /></RequireRole>} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

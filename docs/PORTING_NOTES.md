@@ -19,10 +19,18 @@ never offer or set them (decisions B-2, B-9, B-10; `src/config/business.ts`). Re
 
 | File | Change | Why | Formulas changed? |
 |---|---|---|---|
-| `engine/capitalEngine.ts` (960 → ~515 lines) | **Removed only:** `computePartnerCapital`, `computeCapitalRotationSummary`, broker commission (`BROKER_COMMISSION_RATE`, `computeBrokerCommission`), partner monthly expense and all daily-balance partner interest/slab/policy code, `partnerBalanceAfterEachTransaction`; the `partner_investment`, `partner_withdrawal`, `loan_consolidation_disbursement`, `upfront_interest_income` ledger types and the `partnerInvestment` / `partnerWithdrawal` ledger columns. In `computeInterestSummary` the `consolidation_transfer_paid_amount` subtraction was dropped (the field does not exist in Yavira) | D-1, C-1, B-10 | **No.** Kept untouched: principal/interest split, Daily Master Capital ledger, `computeBusinessCash`, `computeLiquidity`, `hideNettedDeletedPayments`, `computeDayLedgerLines`, interest summary, accounting-month helpers |
+| `engine/capitalEngine.ts` (960 → ~515 lines) | **Removed** (plus the one bug fix below):  `computePartnerCapital`, `computeCapitalRotationSummary`, broker commission (`BROKER_COMMISSION_RATE`, `computeBrokerCommission`), partner monthly expense and all daily-balance partner interest/slab/policy code, `partnerBalanceAfterEachTransaction`; the `partner_investment`, `partner_withdrawal`, `loan_consolidation_disbursement`, `upfront_interest_income` ledger types and the `partnerInvestment` / `partnerWithdrawal` ledger columns. In `computeInterestSummary` the `consolidation_transfer_paid_amount` subtraction was dropped (the field does not exist in Yavira) | D-1, C-1, B-10 | **One fix (see Behaviour change #1).** Otherwise untouched: principal/interest split, Daily Master Capital ledger, `computeBusinessCash`, `computeLiquidity`, `hideNettedDeletedPayments`, `computeDayLedgerLines`, interest summary, accounting-month helpers |
 | `engine/capitalEngine.test.ts` | Dropped the describe blocks of the removed functions and two consolidation-only cases; fixtures use `additional_capital` (owner capital) instead of `partner_investment` | follows the engine | No |
 | `utils/whatsappShare.ts` | Brand text now comes from `BRAND` (`config/brand.ts`) instead of hard-coded "IM Enterprises" | A-1 | No |
 | `utils/whatsappShare.test.ts`, `engine/dueMessageEngine.test.ts`, `engine/collectionListFormat.test.ts` | Expected brand strings → "Yavira Capital"; a fixture URL made generic | follows brand | No |
+
+## Behaviour change #1 (bug fix, test-first) — Daily Ledger rounding
+`capitalEngine.computeDailyCapitalLedger` rounded `principalCollected` and `interestCollected` independently, so when a payment's interest share fell
+exactly on a half paisa (e.g. 20,000 paid on a 40,000 installment with 6,666.67 interest → 3,333.335) the two columns added up to 20,000.01 against a
+20,000.00 repayment, contradicting the engine's own documented invariant. Fix: interest is rounded once and principal = repayment − rounded interest.
+Business Cash / closing balances are unaffected (these two columns never feed them). The same defect exists in the IM original (not changed there).
+Pinned by two tests in `capitalEngine.test.ts` (the first failed before the fix with `20000.01`).
+Known remaining: `computeDayLedgerLines` still rounds each line separately, so a per-line breakdown can differ from its day's figure by a paisa.
 
 ## New (not in IM) — improvements already made
 * `config/brand.ts`, `config/business.ts`: all brand and rule constants in one place (IM had them in ~30 files).

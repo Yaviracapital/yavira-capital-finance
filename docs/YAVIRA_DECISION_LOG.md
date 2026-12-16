@@ -53,6 +53,8 @@ Sign-off rule: Phase 1 does not start until every item marked **BLOCKER** is `DE
 | D-5 | Four-eyes on investor money | Policies and settlements: yes. Investment/withdrawal approval: **no** (self-approve possible) | Enforce maker ≠ checker everywhere | Enforce everywhere | Not applicable (D-1 = No); four-eyes on money approvals is re-decided under E-5 | N/A |
 | D-6 | Tax on investor interest (TDS) | None | Add | Decide with accountant | Not applicable (D-1 = No) | N/A |
 | D-7 | Keep a Business Cash / capital ledger for the owner's own funds? | Append-only ledger; opening money enters only via partner investments (the `additional_capital` type exists but **no screen writes it**) | Keep (add an 'owner capital' entry screen) · drop and report collections/expenses only | Keep a simple single-pool ledger with an owner-capital entry; it keeps cash reconciliation and liquidity warnings | Yes — keep the cash ledger; add an 'owner capital' entry screen (owner, 2026-12-16) | DECIDED |
+| D-8 | Owner drawings and correcting a wrong manual cash entry | Not in IM (no ledger type; IM corrected with offsetting rows of another type) | (a) add an `owner_drawing` ledger type + a DB_Admin-only "reverse entry" action (b) leave as is (entries cannot be undone) | **(a)** — needed so the cash ledger can reconcile to the bank. Touches the ported capital engine, so it needs a decision and a failing test first | | OPEN |
+| D-9 | Starter expense categories | IM's list, minus its agent-commission line | Accept the list in `src/config/business.ts` · supply Yavira's own | Accept, then edit in the app (categories are editable) | Starter list accepted for now (seeded on first visit; editable in the app) | DECIDED |
 
 ## E. Users, roles, security (BLOCKERS)
 
@@ -127,6 +129,7 @@ Decided on 2026-12-16 by accepting the recommended defaults: B-1 flat interest a
 | Date | Change | By |
 |---|---|---|
 | 2026-12-16 | Log created; all items OPEN | Claude (audit) |
+| 2026-12-16 | Phase 2c: D-8 raised (owner drawings / correcting manual entries), D-9 starter categories recorded | Claude |
 | 2026-12-16 | Owner confirmed A-2: same owner runs IM and Yavira, reuse permitted | Claude, on owner instruction |
 | 2026-12-16 | Owner answered D-7 = Yes (keep cash ledger); D-4 decided as single pool | Claude, on owner instruction |
 | 2026-12-16 | Owner answered C-1 = No, D-1 = No, E-2 = No; dependent items marked N/A; D-7 added; scope consequences recorded | Claude, on owner instruction |

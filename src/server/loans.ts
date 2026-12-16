@@ -1,21 +1,10 @@
-import type { Firestore, Transaction } from 'firebase-admin/firestore'
-import type { CapitalPoolRow, CapitalTransactionRow, CustomerRow, LoanInstallmentRow, LoanRow, RepaymentFrequency, ScheduleRevisionRow } from '../types/database.types'
+import type { CapitalTransactionRow, CustomerRow, LoanInstallmentRow, LoanRow, RepaymentFrequency, ScheduleRevisionRow } from '../types/database.types'
 import { BUSINESS } from '../config/business'
 import { createLoanStatusValue } from './status'
+import { loadOrPlanPool } from './pool'
 import { splitInstallmentPrincipalInterest, directionForCapitalTransactionType } from '../engine/capitalEngine'
 import { buildLoanSchedule, type LoanTerms } from '../domain/loanSchedule'
 import { CommandError, asObject, formatCode, isoDate, money, reqStr, requestId, requireRole, reserveCounter, str, writeAudit, type Actor, type ServerContext } from './core'
-
-/** The single default capital pool, created on first use inside the caller's transaction (reads first, then `create`). */
-async function readDefaultPool(tx: Transaction, db: Firestore, explicitId: string | null): Promise<CapitalPoolRow | null> {
-  if (explicitId) {
-    const snap = await tx.get(db.collection('capital_pools').doc(explicitId))
-    if (!snap.exists) throw new CommandError('Capital pool not found.', 404)
-    return { id: snap.id, ...snap.data() } as CapitalPoolRow
-  }
-  const q = await tx.get(db.collection('capital_pools').where('is_default', '==', true).limit(1))
-  return q.empty ? null : ({ id: q.docs[0].id, ...q.docs[0].data() } as CapitalPoolRow)
-}
 
 function parseTerms(input: Record<string, unknown>): LoanTerms & { customerId: string; loanIssueDate: string; contactPerson: string | null; contactNumber: string | null; capitalPoolId: string | null } {
   const frequency = reqStr(input, 'repaymentFrequency') as RepaymentFrequency
@@ -81,30 +70,11 @@ export async function createLoan(ctx: ServerContext, actor: Actor, rawInput: unk
     }
     const customer = customerSnap.data() as CustomerRow | undefined
     if (!customer || customer.deleted_at || !customer.active) throw new CommandError('Customer not found or inactive.', 404)
-    let pool = await readDefaultPool(tx, ctx.db, terms.capitalPoolId)
-    if (pool && pool.status !== 'active') throw new CommandError('The capital pool is inactive.')
-    const poolCounter = pool ? null : await reserveCounter(tx, ctx.db, 'pool_code')
+    const { pool, commit: commitPool } = await loadOrPlanPool(tx, ctx, actor, terms.capitalPoolId)
     const loanCounter = await reserveCounter(tx, ctx.db, 'loan_code')
 
     const now = ctx.now().toISOString()
-    if (!pool) {
-      const poolId = 'pool_default'
-      pool = {
-        id: poolId,
-        pool_code: formatCode(BUSINESS.codePrefixes.pool, (poolCounter as { value: number }).value),
-        name: 'Main Pool',
-        is_default: true,
-        minimum_reserve: BUSINESS.defaultMinimumReserve,
-        status: 'active',
-        created_by: actor.uid,
-        created_at: now,
-        updated_at: now,
-      }
-      const { id: _poolId, ...poolDoc } = pool
-      void _poolId
-      tx.set(ctx.db.collection('capital_pools').doc(poolId), poolDoc)
-      poolCounter?.commit()
-    }
+    commitPool()
 
     const dueDates = schedule.dueDates
     const loan: LoanRow = {

@@ -5,6 +5,8 @@ import { CommandError, resolveActor, type Actor, type ServerContext } from './co
 import { createCustomer, deleteCustomer, updateCustomer } from './customers'
 import { createLoan, deleteLoan } from './loans'
 import { recordCollection, reverseCollection } from './collections'
+import { createExpense, createExpenseCategory, deleteExpense, seedDefaultExpenseCategories, updateExpense, updateExpenseCategory } from './expenses'
+import { recordManualLedgerEntry, setMinimumReserve } from './ledger'
 
 type Handler = (ctx: ServerContext, actor: Actor, input: unknown) => Promise<unknown>
 
@@ -17,6 +19,14 @@ export const COMMANDS: Record<string, Handler> = {
   deleteLoan,
   recordCollection,
   reverseCollection,
+  createExpense,
+  updateExpense,
+  deleteExpense,
+  createExpenseCategory,
+  updateExpenseCategory,
+  seedDefaultExpenseCategories,
+  recordManualLedgerEntry,
+  setMinimumReserve,
 }
 
 export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown): Promise<unknown> {

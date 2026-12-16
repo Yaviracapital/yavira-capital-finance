@@ -4,7 +4,7 @@
 // PORTED FROM IM Enterprises Finance by REMOVAL ONLY (docs/PORTING_NOTES.md lists every removed block):
 // partner/investor capital, partner interest slabs, broker commission, capital rotation and loan-consolidation
 // ledger types are gone because Yavira has no investors, brokers or consolidations (decisions D-1, C-1, B-10).
-// No retained formula was changed.
+// Retained formulas are unchanged except the one rounding fix recorded in docs/PORTING_NOTES.md (#1).
 //
 // Business Cash (capital_transactions' running balance) is deliberately separate from Loan Outstanding
 // (financialEngine.calculateOutstanding) and from Interest/Profit.
@@ -257,7 +257,9 @@ export function computeDailyCapitalLedger(
       additionalCapital: toMoney(sums.additionalCapital),
       loanDisbursement: toMoney(sums.loanDisbursement),
       loanRepayment: toMoney(sums.loanRepayment),
-      principalCollected: toMoney(sums.principalCollected),
+      // PORTING FIX (see docs/PORTING_NOTES.md #1): principal is repayment minus the ROUNDED interest, so the two columns always add up
+      // to loanRepayment exactly. IM rounded each independently, which could be 0.01 off when an interest share fell on a half paisa.
+      principalCollected: toMoney(toDecimal(toMoney(sums.loanRepayment)).minus(toMoney(sums.interestCollected))),
       interestCollected: toMoney(sums.interestCollected),
       businessExpense: toMoney(sums.businessExpense),
       otherIncome: toMoney(sums.otherIncome),

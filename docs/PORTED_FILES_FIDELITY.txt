@@ -11,7 +11,7 @@ IDENTICAL  utils/currency.ts                                f551ffb2026d
 IDENTICAL  utils/date.ts                                    08fd3416bd80
 IDENTICAL  utils/setupCode.ts                               96965c219854
 IDENTICAL  utils/reportFilename.ts                          1ab00112ea96
-MODIFIED   engine/capitalEngine.ts                          bbea50c5b868
+MODIFIED   engine/capitalEngine.ts                          64f4d6a4e8ee
 MODIFIED   utils/whatsappShare.ts                           9fef7ec61679
 IDENTICAL  engine/financialEngine.test.ts                   8d5cc9c373d6
 IDENTICAL  engine/scheduleEngine.test.ts                    3865f181392b
@@ -21,7 +21,7 @@ IDENTICAL  engine/collectionReportEngine.test.ts            c8cab04939ac
 IDENTICAL  engine/customerLoanNumberEngine.test.ts          026d8d2d8de7
 IDENTICAL  engine/shortNameEngine.test.ts                   c14787bb3c34
 IDENTICAL  engine/paymentModes.test.ts                      926462c898cf
-MODIFIED   engine/capitalEngine.test.ts                     a1b957383cdc
+MODIFIED   engine/capitalEngine.test.ts                     19ba7d407f19
 MODIFIED   engine/dueMessageEngine.test.ts                  ede0c2532c3f
 MODIFIED   engine/collectionListFormat.test.ts              51995ba83eb5
 MODIFIED   utils/whatsappShare.test.ts                      e032a453952d

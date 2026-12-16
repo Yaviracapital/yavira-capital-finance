@@ -23,6 +23,14 @@ export const BUSINESS = {
   codePrefixes: { customer: 'CUST', loan: 'LOAN', receipt: 'RCPT', pool: 'POOL' },
   /** G-1: India-only. */
   locale: { currency: 'INR', numberLocale: 'en-IN', country: 'India', timeZone: 'Asia/Kolkata' },
+  /**
+   * Starter expense categories, seeded once into an empty category list. Derived from IM Enterprises' list WITHOUT its
+   * commission/agent line (Yavira pays no brokers, C-1). Fully editable in the app; the list itself is an open item in the decision log (D-9).
+   */
+  defaultExpenseCategories: [
+    'Office Rent', 'Staff Salaries', 'Travel & Conveyance', 'Loan Processing & Documentation', 'Printing & Stationery',
+    'Telephone & Internet', 'Electricity & Utilities', 'Legal & Professional Fees', 'Bank Charges', 'Bad Debts / Loan Write-off', 'Miscellaneous',
+  ] as readonly string[],
   /** Minimum length of a user-chosen password (Firebase's own floor is 6). */
   minPasswordLength: 8,
 } as const

@@ -37,3 +37,4 @@ a { color: var(--brand-primary); }
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; margin: 0; } .kv dt { color: var(--muted); } .kv dd { margin: 0; }
 .receipt { max-width: 560px; } .receipt header { display: flex; align-items: center; gap: 12px; } .receipt-logo { height: 40px; }
 @media print { .no-print, .topbar, .banner { display: none !important; } body { background: #fff; } .card { border: 0; } }
+.table-scroll { overflow-x: auto; } .table-scroll .table { min-width: 900px; }

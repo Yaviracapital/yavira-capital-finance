@@ -274,6 +274,27 @@ describe('computeDailyCapitalLedger', () => {
   })
 })
 
+describe('Daily Ledger: principal + interest received always equal the repayment total (documented invariant)', () => {
+  it("holds when a payment's interest share lands on exactly half a paisa", () => {
+    // 20,000 paid on a 40,000 installment whose interest is 6,666.67: the interest share is 3,333.335 -- a half-paisa tie.
+    const splits = new Map([['c1', { installmentAmount: '40000.00', principalComponent: '33333.33', interestComponent: '6666.67' }]])
+    const [row] = computeDailyCapitalLedger([tx({ id: 'r', type: 'loan_repayment', direction: 'in', amount: '20000.00', reference_type: 'collection', reference_id: 'c1' })], 'pool-1', splits)
+    expect(row.loanRepayment).toBe('20000.00')
+    expect(sumMoney([row.principalCollected, row.interestCollected])).toBe(row.loanRepayment)
+  })
+  it('holds across many odd payments and a reversal', () => {
+    const splits = new Map([['c1', { installmentAmount: '7.00', principalComponent: '5.00', interestComponent: '2.00' }], ['c2', { installmentAmount: '3.00', principalComponent: '2.00', interestComponent: '1.00' }]])
+    const txs = [
+      tx({ id: 'a', type: 'loan_repayment', direction: 'in', amount: '1.01', reference_type: 'collection', reference_id: 'c1' }),
+      tx({ id: 'b', type: 'loan_repayment', direction: 'in', amount: '2.03', reference_type: 'collection', reference_id: 'c2' }),
+      tx({ id: 'c', type: 'loan_repayment', direction: 'in', amount: '0.05', reference_type: 'collection', reference_id: 'c1' }),
+      tx({ id: 'd', type: 'loan_repayment_reversal', direction: 'out', amount: '1.01', reference_type: 'collection', reference_id: 'c1' }),
+    ]
+    const [row] = computeDailyCapitalLedger(txs, 'pool-1', splits)
+    expect(sumMoney([row.principalCollected, row.interestCollected])).toBe(row.loanRepayment)
+  })
+})
+
 describe('Daily Master Capital Ledger closing equals Business Cash for every ledger type', () => {
   const TYPES = [
     'loan_disbursement', 'loan_disbursement_reversal', 'loan_repayment', 'loan_repayment_reversal',

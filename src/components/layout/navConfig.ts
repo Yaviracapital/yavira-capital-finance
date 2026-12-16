@@ -7,10 +7,12 @@ export interface NavItem {
   module?: Module
 }
 
-// Expenses, capital ledger, reports, users, settings and audit log arrive in the next Phase 2 slices.
+// Reports, users, settings and the audit log arrive in the next Phase 2 slices.
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard' },
   { to: '/customers', label: 'Customers', module: 'customers' },
   { to: '/loans', label: 'Loans', module: 'loans' },
   { to: '/collections', label: 'Collections', module: 'collections' },
+  { to: '/expenses', label: 'Expenses', module: 'expenses' },
+  { to: '/cash-ledger', label: 'Cash ledger', module: 'capitalLedger' },
 ]

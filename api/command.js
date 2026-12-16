@@ -47,6 +47,23 @@ var BUSINESS = {
   codePrefixes: { customer: "CUST", loan: "LOAN", receipt: "RCPT", pool: "POOL" },
   /** G-1: India-only. */
   locale: { currency: "INR", numberLocale: "en-IN", country: "India", timeZone: "Asia/Kolkata" },
+  /**
+   * Starter expense categories, seeded once into an empty category list. Derived from IM Enterprises' list WITHOUT its
+   * commission/agent line (Yavira pays no brokers, C-1). Fully editable in the app; the list itself is an open item in the decision log (D-9).
+   */
+  defaultExpenseCategories: [
+    "Office Rent",
+    "Staff Salaries",
+    "Travel & Conveyance",
+    "Loan Processing & Documentation",
+    "Printing & Stationery",
+    "Telephone & Internet",
+    "Electricity & Utilities",
+    "Legal & Professional Fees",
+    "Bank Charges",
+    "Bad Debts / Loan Write-off",
+    "Miscellaneous"
+  ],
   /** Minimum length of a user-chosen password (Firebase's own floor is 6). */
   minPasswordLength: 8
 };
@@ -428,6 +445,47 @@ function nextLoanStatus(loan, installments, today) {
   return determineLoanStatus(outstanding, installments.some((i) => i.due_date < today && i.status !== "paid"));
 }
 
+// src/server/pool.ts
+var DEFAULT_POOL_ID = "pool_default";
+async function loadOrPlanPool(tx, ctx, actor, explicitId) {
+  const db = ctx.db;
+  if (explicitId) {
+    const snap = await tx.get(db.collection("capital_pools").doc(explicitId));
+    if (!snap.exists) throw new CommandError("Capital pool not found.", 404);
+    const pool2 = { id: snap.id, ...snap.data() };
+    if (pool2.status !== "active") throw new CommandError("The capital pool is inactive.");
+    return { pool: pool2, commit: () => void 0 };
+  }
+  const found = await tx.get(db.collection("capital_pools").where("is_default", "==", true).limit(1));
+  if (!found.empty) {
+    const pool2 = { id: found.docs[0].id, ...found.docs[0].data() };
+    if (pool2.status !== "active") throw new CommandError("The capital pool is inactive.");
+    return { pool: pool2, commit: () => void 0 };
+  }
+  const counter = await reserveCounter(tx, db, "pool_code");
+  const now = ctx.now().toISOString();
+  const pool = {
+    id: DEFAULT_POOL_ID,
+    pool_code: formatCode(BUSINESS.codePrefixes.pool, counter.value),
+    name: "Main Pool",
+    is_default: true,
+    minimum_reserve: BUSINESS.defaultMinimumReserve,
+    status: "active",
+    created_by: actor.uid,
+    created_at: now,
+    updated_at: now
+  };
+  return {
+    pool,
+    commit: () => {
+      const doc = { ...pool };
+      delete doc.id;
+      tx.set(db.collection("capital_pools").doc(DEFAULT_POOL_ID), doc);
+      counter.commit();
+    }
+  };
+}
+
 // src/engine/capitalEngine.ts
 import Decimal2 from "decimal.js";
 function toDecimal2(value) {
@@ -578,15 +636,6 @@ function buildLoanSchedule(input) {
 }
 
 // src/server/loans.ts
-async function readDefaultPool(tx, db, explicitId) {
-  if (explicitId) {
-    const snap = await tx.get(db.collection("capital_pools").doc(explicitId));
-    if (!snap.exists) throw new CommandError("Capital pool not found.", 404);
-    return { id: snap.id, ...snap.data() };
-  }
-  const q = await tx.get(db.collection("capital_pools").where("is_default", "==", true).limit(1));
-  return q.empty ? null : { id: q.docs[0].id, ...q.docs[0].data() };
-}
 function parseTerms(input) {
   const frequency = reqStr(input, "repaymentFrequency");
   const n = Number(input.numberOfInstallments);
@@ -643,28 +692,10 @@ async function createLoan(ctx, actor, rawInput) {
     }
     const customer = customerSnap.data();
     if (!customer || customer.deleted_at || !customer.active) throw new CommandError("Customer not found or inactive.", 404);
-    let pool = await readDefaultPool(tx, ctx.db, terms.capitalPoolId);
-    if (pool && pool.status !== "active") throw new CommandError("The capital pool is inactive.");
-    const poolCounter = pool ? null : await reserveCounter(tx, ctx.db, "pool_code");
+    const { pool, commit: commitPool } = await loadOrPlanPool(tx, ctx, actor, terms.capitalPoolId);
     const loanCounter = await reserveCounter(tx, ctx.db, "loan_code");
     const now = ctx.now().toISOString();
-    if (!pool) {
-      const poolId = "pool_default";
-      pool = {
-        id: poolId,
-        pool_code: formatCode(BUSINESS.codePrefixes.pool, poolCounter.value),
-        name: "Main Pool",
-        is_default: true,
-        minimum_reserve: BUSINESS.defaultMinimumReserve,
-        status: "active",
-        created_by: actor.uid,
-        created_at: now,
-        updated_at: now
-      };
-      const { id: _poolId, ...poolDoc } = pool;
-      tx.set(ctx.db.collection("capital_pools").doc(poolId), poolDoc);
-      poolCounter?.commit();
-    }
+    commitPool();
     const dueDates = schedule.dueDates;
     const loan = {
       id: loanId,
@@ -813,8 +844,8 @@ async function recordCollection(ctx, actor, rawInput) {
   const installmentId = reqStr(input, "installmentId", 120);
   const paymentAmount = money(input, "paymentAmount");
   const paymentDate = isoDate(input, "paymentDate", false) ?? todayInBusinessZone(ctx.now());
-  const mode = reqStr(input, "paymentMode");
-  if (!COLLECTION_PAYMENT_MODES.includes(mode)) throw new CommandError("Choose a valid payment mode.");
+  const mode2 = reqStr(input, "paymentMode");
+  if (!COLLECTION_PAYMENT_MODES.includes(mode2)) throw new CommandError("Choose a valid payment mode.");
   const notes = str(input, "notes", { max: 500 });
   const collectionId = `col_${reqId}`;
   return ctx.db.runTransaction(async (tx) => {
@@ -860,7 +891,7 @@ async function recordCollection(ctx, actor, rawInput) {
       installment_id: installmentId,
       payment_amount: paymentAmount,
       payment_date: paymentDate,
-      payment_mode: mode,
+      payment_mode: mode2,
       collector_id: actor.uid,
       notes,
       created_at: now,
@@ -953,6 +984,197 @@ async function reverseCollection(ctx, actor, rawInput) {
   });
 }
 
+// src/server/expenses.ts
+var PAYMENT_MODES = ["cash", "cheque", "upi", "online", "bank_transfer", "rtgs", "other"];
+var strip = (row) => {
+  const copy = { ...row };
+  delete copy.id;
+  return copy;
+};
+function ledgerEntry(poolId, type, date, amount, expenseId, actor, now, description) {
+  return { capital_pool_id: poolId, date, type, direction: directionForCapitalTransactionType(type), amount, reference_type: "expense", reference_id: expenseId, description, created_by: actor.uid, created_at: now };
+}
+function mode(input) {
+  const m = reqStr(input, "paymentMode");
+  if (!PAYMENT_MODES.includes(m)) throw new CommandError("Choose a valid payment mode.");
+  return m;
+}
+async function createExpense(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager", "Staff"]);
+  const input = asObject(rawInput);
+  const reqId = requestId(input);
+  const fields = {
+    expense_date: isoDate(input, "expenseDate"),
+    category_id: reqStr(input, "categoryId", 100),
+    description: str(input, "description", { max: 300 }),
+    amount: money(input, "amount"),
+    payment_mode: mode(input)
+  };
+  const id = `exp_${reqId}`;
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("expenses").doc(id);
+    const [existing, categorySnap] = await Promise.all([tx.get(ref), tx.get(ctx.db.collection("expense_categories").doc(fields.category_id))]);
+    if (existing.exists) return { id, ...existing.data() };
+    const category = categorySnap.data();
+    if (!category || !category.active) throw new CommandError("Choose an active expense category.");
+    const { pool, commit } = await loadOrPlanPool(tx, ctx, actor, null);
+    const now = ctx.now().toISOString();
+    const row = { id, ...fields, capital_pool_id: pool.id, ledger_version: 1, created_by: actor.uid, created_at: now, updated_at: now, deleted_at: null, deleted_by: null };
+    commit();
+    tx.set(ref, strip(row));
+    tx.set(ctx.db.collection("capital_transactions").doc(`exp_${id}_1`), ledgerEntry(pool.id, "business_expense", fields.expense_date, fields.amount, id, actor, now, null));
+    writeAudit(tx, ctx, `aud_${id}`, actor, "create", "expenses", id, null, row);
+    return row;
+  });
+}
+async function updateExpense(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const id = reqStr(input, "expenseId", 120);
+  const fields = {
+    expense_date: isoDate(input, "expenseDate"),
+    category_id: reqStr(input, "categoryId", 100),
+    description: str(input, "description", { max: 300 }),
+    amount: money(input, "amount"),
+    payment_mode: mode(input)
+  };
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("expenses").doc(id);
+    const [snap, categorySnap] = await Promise.all([tx.get(ref), tx.get(ctx.db.collection("expense_categories").doc(fields.category_id))]);
+    const before = snap.exists ? { id, ...snap.data() } : void 0;
+    if (!before || before.deleted_at) throw new CommandError("Expense not found.", 404);
+    const category = categorySnap.data();
+    if (!category || !category.active && fields.category_id !== before.category_id) throw new CommandError("Choose an active expense category.");
+    const postingChanged = before.amount !== fields.amount || before.expense_date !== fields.expense_date;
+    const { pool, commit } = postingChanged ? await loadOrPlanPool(tx, ctx, actor, before.capital_pool_id) : { pool: null, commit: () => void 0 };
+    const now = ctx.now().toISOString();
+    const version = postingChanged ? before.ledger_version + 1 : before.ledger_version;
+    const after = { ...before, ...fields, ledger_version: version, updated_at: now };
+    commit();
+    tx.set(ref, strip(after));
+    if (pool) {
+      tx.set(ctx.db.collection("capital_transactions").doc(`expr_${id}_${before.ledger_version}`), ledgerEntry(pool.id, "business_expense_reversal", before.expense_date, before.amount, id, actor, now, "Expense edited: previous amount/date reversed"));
+      tx.set(ctx.db.collection("capital_transactions").doc(`exp_${id}_${version}`), ledgerEntry(pool.id, "business_expense", fields.expense_date, fields.amount, id, actor, now, "Expense edited: new amount/date posted"));
+    }
+    writeAudit(tx, ctx, `aud_upd_${id}_v${version}_${ctx.now().getTime()}`, actor, "update", "expenses", id, before, after);
+    return after;
+  });
+}
+async function deleteExpense(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const id = reqStr(asObject(rawInput), "expenseId", 120);
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("expenses").doc(id);
+    const snap = await tx.get(ref);
+    const before = snap.exists ? { id, ...snap.data() } : void 0;
+    if (!before) throw new CommandError("Expense not found.", 404);
+    if (before.deleted_at) return { deleted: true };
+    const { pool, commit } = await loadOrPlanPool(tx, ctx, actor, before.capital_pool_id);
+    const now = ctx.now().toISOString();
+    commit();
+    tx.update(ref, { deleted_at: now, deleted_by: actor.uid, updated_at: now });
+    tx.set(ctx.db.collection("capital_transactions").doc(`expr_${id}_${before.ledger_version}`), ledgerEntry(pool.id, "business_expense_reversal", before.expense_date, before.amount, id, actor, now, "Expense deleted"));
+    writeAudit(tx, ctx, `aud_del_${id}`, actor, "delete", "expenses", id, before, null);
+    return { deleted: true };
+  });
+}
+async function createExpenseCategory(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const name = reqStr(input, "name", 80);
+  const id = `cat_${requestId(input)}`;
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("expense_categories").doc(id);
+    const [self, all] = await Promise.all([tx.get(ref), tx.get(ctx.db.collection("expense_categories"))]);
+    if (self.exists) return { id, ...self.data() };
+    if (all.docs.some((d) => String(d.data().name).toLowerCase() === name.toLowerCase())) throw new CommandError("A category with this name already exists.", 409);
+    const row = { id, name, active: true, created_at: ctx.now().toISOString() };
+    tx.set(ref, strip(row));
+    writeAudit(tx, ctx, `aud_${id}`, actor, "create", "expense_categories", id, null, row);
+    return row;
+  });
+}
+async function updateExpenseCategory(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const id = reqStr(input, "categoryId", 100);
+  const name = str(input, "name", { max: 80 });
+  const active = input.active === void 0 ? void 0 : input.active === true;
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("expense_categories").doc(id);
+    const [snap, all] = await Promise.all([tx.get(ref), tx.get(ctx.db.collection("expense_categories"))]);
+    const before = snap.exists ? { id, ...snap.data() } : void 0;
+    if (!before) throw new CommandError("Category not found.", 404);
+    if (name && all.docs.some((d) => d.id !== id && String(d.data().name).toLowerCase() === name.toLowerCase())) throw new CommandError("A category with this name already exists.", 409);
+    const after = { ...before, name: name ?? before.name, active: active ?? before.active };
+    tx.set(ref, strip(after));
+    writeAudit(tx, ctx, `aud_upd_${id}_${ctx.now().getTime()}`, actor, "update", "expense_categories", id, before, after);
+    return after;
+  });
+}
+async function seedDefaultExpenseCategories(ctx, actor, _rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  return ctx.db.runTransaction(async (tx) => {
+    const any = await tx.get(ctx.db.collection("expense_categories").limit(1));
+    if (!any.empty) return { created: 0 };
+    const now = ctx.now().toISOString();
+    BUSINESS.defaultExpenseCategories.forEach((name, i) => {
+      const id = `cat_default_${i + 1}`;
+      tx.set(ctx.db.collection("expense_categories").doc(id), { name, active: true, created_at: now });
+    });
+    writeAudit(tx, ctx, "aud_seed_expense_categories", actor, "create", "expense_categories", null, null, { seeded: BUSINESS.defaultExpenseCategories });
+    return { created: BUSINESS.defaultExpenseCategories.length };
+  });
+}
+
+// src/server/ledger.ts
+var MANUAL_KINDS = {
+  owner_capital: "additional_capital",
+  other_income: "other_income",
+  other_expense: "other_expense"
+};
+async function recordManualLedgerEntry(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const kind = reqStr(input, "kind");
+  if (!Object.prototype.hasOwnProperty.call(MANUAL_KINDS, kind)) throw new CommandError("Choose owner capital, other income or other expense.");
+  const date = isoDate(input, "date");
+  const amount = money(input, "amount");
+  const description = reqStr(input, "description", 300);
+  if (description.length < 3) throw new CommandError("Describe what this entry is for (at least 3 characters).");
+  const id = `manual_${requestId(input)}`;
+  const type = MANUAL_KINDS[kind];
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("capital_transactions").doc(id);
+    const existing = await tx.get(ref);
+    if (existing.exists) return { id, ...existing.data() };
+    const { pool, commit } = await loadOrPlanPool(tx, ctx, actor, null);
+    const now = ctx.now().toISOString();
+    const row = { id, capital_pool_id: pool.id, date, type, direction: directionForCapitalTransactionType(type), amount, reference_type: "manual", reference_id: id, description, created_by: actor.uid, created_at: now };
+    commit();
+    const doc = { ...row };
+    delete doc.id;
+    tx.set(ref, doc);
+    writeAudit(tx, ctx, `aud_${id}`, actor, "create", "capital_transactions", id, null, row);
+    return row;
+  });
+}
+async function setMinimumReserve(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const minimumReserve = money(asObject(rawInput), "minimumReserve", { allowZero: true });
+  return ctx.db.runTransaction(async (tx) => {
+    const { pool, commit } = await loadOrPlanPool(tx, ctx, actor, null);
+    commit();
+    const now = ctx.now().toISOString();
+    const after = { ...pool, minimum_reserve: minimumReserve, updated_at: now };
+    const doc = { ...after };
+    delete doc.id;
+    tx.set(ctx.db.collection("capital_pools").doc(pool.id), doc);
+    writeAudit(tx, ctx, `aud_pool_reserve_${ctx.now().getTime()}`, actor, "settings_change", "capital_pools", pool.id, { minimum_reserve: pool.minimum_reserve }, { minimum_reserve: minimumReserve });
+    return after;
+  });
+}
+
 // src/server/router.ts
 var COMMANDS = {
   createCustomer,
@@ -961,7 +1183,15 @@ var COMMANDS = {
   createLoan,
   deleteLoan,
   recordCollection,
-  reverseCollection
+  reverseCollection,
+  createExpense,
+  updateExpense,
+  deleteExpense,
+  createExpenseCategory,
+  updateExpenseCategory,
+  seedDefaultExpenseCategories,
+  recordManualLedgerEntry,
+  setMinimumReserve
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;
