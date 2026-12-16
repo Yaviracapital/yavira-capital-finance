@@ -60,12 +60,12 @@ describe('profiles: writes', () => {
   })
 })
 
-describe('deny-by-default: every other collection is closed in Phase 1', () => {
-  it('no role (including DB_Admin) can read or write customers, loans, collections, counters, ledger, settings, or a removed partners collection', async () => {
-    await seedDoc('customers/c1', { name: 'seed' })
+describe('deny-by-default: collections that do not exist in Yavira stay closed', () => {
+  it('no role can touch counters or a removed partners/investors collection', async () => {
+    await seedDoc('counters/loan_code', { value: 5 })
     for (const user of ['admin1', 'manager1', 'staff1']) {
       const db = await dbAs(user)
-      for (const name of ['customers', 'loans', 'loan_installments', 'collections', 'receipts', 'expenses', 'capital_transactions', 'counters', 'settings', 'audit_logs', 'partners']) {
+      for (const name of ['counters', 'partners', 'partner_capital_transactions', 'investment_partners', 'consolidations', 'some_new_collection']) {
         expect(await outcome(getDocs(collection(db, name)))).toBe('denied')
         expect(await outcome(addDoc(collection(db, name), { x: 1 }))).toBe('denied')
       }

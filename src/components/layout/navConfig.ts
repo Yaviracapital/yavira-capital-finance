@@ -7,6 +7,15 @@ export interface NavItem {
   module?: Module
 }
 
-// Phase 1 exposes only the dashboard. Phase 2 adds Customers, Loans, Collections, Receipts, Expenses, Capital,
-// Reports, Users, Settings and Audit Logs here (each gated by its module in roles.ts).
-export const NAV_ITEMS: NavItem[] = [{ to: '/', label: 'Dashboard' }]
+// Settings arrive in the next Phase 2 slices.
+export const NAV_ITEMS: NavItem[] = [
+  { to: '/', label: 'Dashboard' },
+  { to: '/customers', label: 'Customers', module: 'customers' },
+  { to: '/loans', label: 'Loans', module: 'loans' },
+  { to: '/collections', label: 'Collections', module: 'collections' },
+  { to: '/expenses', label: 'Expenses', module: 'expenses' },
+  { to: '/cash-ledger', label: 'Cash ledger', module: 'capitalLedger' },
+  { to: '/reports', label: 'Reports', module: 'reports' },
+  { to: '/users', label: 'Users', module: 'users' },
+  { to: '/audit-logs', label: 'Audit log', module: 'auditLogs' },
+]

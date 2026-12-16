@@ -1,9 +1,10 @@
 rules_version = '2';
 
-// PHASE 1 RULES: deny-by-default. Only the `profiles` collection is open (own profile read, narrow self-update,
-// DB_Admin management). EVERY other collection is closed until its rules are written and emulator-tested in Phase 2,
-// so nothing can be read or written by accident. Profiles are created ONLY by the Admin SDK (bootstrap script and the
-// create-user server function), never by a client.
+// SECURITY MODEL (decision E-5): browsers may READ business data according to role, but may NOT WRITE any business
+// collection. Every state change -- customers, loans, installments, payments, receipts, ledger, counters, audit log --
+// goes through a server command (src/server/*, Admin SDK) that re-derives the numbers, checks the caller's role and
+// writes the audit entry in the same transaction. The only client write is a user's own profile (narrow field list) and
+// DB_Admin editing profiles. Anything not listed below is closed (deny-by-default). `counters` is server-only: no client access.
 //
 // Roles (decision E-1): DB_Admin, Manager, Staff. Role is read from the caller's OWN profile document, never from the client.
 service cloud.firestore {
@@ -21,6 +22,9 @@ service cloud.firestore {
     function isStaffOrAbove() {
       return isActive() && (myProfile().role in ['DB_Admin', 'Manager', 'Staff']);
     }
+    function isManagerOrAbove() {
+      return isActive() && (myProfile().role in ['DB_Admin', 'Manager']);
+    }
     function onlyChangedKeys(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
@@ -37,7 +41,23 @@ service cloud.firestore {
       allow delete: if false; // archive with deleted_at instead
     }
 
-    // Everything else: closed.
+    // ---- Read-only to browsers. All writes are server commands (Admin SDK bypasses these rules by design). ----
+    // Staff-or-above may read the operational records they work with.
+    match /customers/{id}          { allow read: if isStaffOrAbove(); allow write: if false; }
+    match /loans/{id}              { allow read: if isStaffOrAbove(); allow write: if false; }
+    match /loan_installments/{id}  { allow read: if isStaffOrAbove(); allow write: if false; }
+    match /collections/{id}        { allow read: if isStaffOrAbove(); allow write: if false; }
+    match /receipts/{id}           { allow read: if isStaffOrAbove(); allow write: if false; }
+    match /expense_categories/{id} { allow read: if isStaffOrAbove(); allow write: if false; }
+    match /expenses/{id}           { allow read: if isStaffOrAbove(); allow write: if false; }
+    match /settings/{key}          { allow read: if isStaffOrAbove(); allow write: if false; }
+    // Capital, history and audit are Manager-or-above (Staff has no capital or audit access, decision E-1).
+    match /capital_pools/{id}        { allow read: if isManagerOrAbove(); allow write: if false; }
+    match /capital_transactions/{id} { allow read: if isManagerOrAbove(); allow write: if false; }
+    match /schedule_revisions/{id}   { allow read: if isManagerOrAbove(); allow write: if false; }
+    match /audit_logs/{id}           { allow read: if isManagerOrAbove(); allow write: if false; }
+
+    // Everything else (including `counters`): closed.
     match /{document=**} {
       allow read, write: if false;
     }

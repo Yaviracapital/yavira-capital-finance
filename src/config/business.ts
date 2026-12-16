@@ -19,10 +19,23 @@ export const BUSINESS = {
   limits: { minLoanAmount: null as string | null, maxLoanAmount: null as string | null, maxInstallments: 300 },
   /** D-4 (OPEN value): the minimum cash reserve is a setting the owner supplies before go-live. */
   defaultMinimumReserve: '0.00',
+  /**
+   * D-10 (OPEN, safe default): may the owner draw money that would take Business Cash below the minimum reserve?
+   * false = such a drawing is refused (the same rule IM applies to partner withdrawals). Change only by an explicit decision.
+   */
+  drawingsMayBreachReserve: false,
   /** Prefixes for human-readable codes: PREFIX-000001 (decision A-4: format kept, letters configurable). */
   codePrefixes: { customer: 'CUST', loan: 'LOAN', receipt: 'RCPT', pool: 'POOL' },
   /** G-1: India-only. */
   locale: { currency: 'INR', numberLocale: 'en-IN', country: 'India', timeZone: 'Asia/Kolkata' },
+  /**
+   * Starter expense categories, seeded once into an empty category list. Derived from IM Enterprises' list WITHOUT its
+   * commission/agent line (Yavira pays no brokers, C-1). Fully editable in the app; the list itself is an open item in the decision log (D-9).
+   */
+  defaultExpenseCategories: [
+    'Office Rent', 'Staff Salaries', 'Travel & Conveyance', 'Loan Processing & Documentation', 'Printing & Stationery',
+    'Telephone & Internet', 'Electricity & Utilities', 'Legal & Professional Fees', 'Bank Charges', 'Bad Debts / Loan Write-off', 'Miscellaneous',
+  ] as readonly string[],
   /** Minimum length of a user-chosen password (Firebase's own floor is 6). */
   minPasswordLength: 8,
 } as const

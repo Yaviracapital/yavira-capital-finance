@@ -5,10 +5,24 @@ IM Enterprises Finance reference (see `docs/PORTING_NOTES.md`).
 
 > **Branding is a placeholder** (decision A-1 open). Replace values in `src/config/brand.ts` and `public/logo.svg`.
 
-## Status (Phase 1)
-Done: project scaffold, brand/business config, 3-role permission matrix, Firebase login + forced password change, deny-by-default rules,
-first-admin bootstrap, CI, ported financial engines with their tests.
-Not yet: customers, loans, collections, receipts, expenses, capital ledger, reports, user management (Phase 2).
+## Status
+**Phase 1 (foundation)** — done: scaffold, brand/business config, 3-role matrix, Firebase login + forced password change, first-admin bootstrap, CI, ported engines.
+
+**Phase 2 (lending core) — in progress**
+Done (tested): server command layer (customers, loans, collections, reversals, deletions, expenses, categories, manual cash entries, minimum reserve)
+with audit log, ledger, receipt numbers and counters written in one transaction; read-only Firestore rules (browsers cannot write business data);
+screens for customers, loans (schedule preview/edit/confirm), payments, receipts, collections-by-day, expenses, the cash ledger (Business Cash, low-cash
+warning, Daily Ledger, owner-capital and other manual entries) and the dashboard; a real-browser smoke test (47 checks) of the main flow.
+Proven by test: the Daily Ledger's closing balance always equals Business Cash after any mix of loans, payments, reversals, expense edits/deletes and manual entries.
+User management is built (create with a one-time code, edit, disable, reset password, delete, last-admin protection).
+The audit-log screen is built (filter by dates, area, person and text; plain-language entries; before/after details), and a test proves every state-changing command writes an audit entry.
+Seven reports are built, each downloadable as Excel or PDF: collection summary (monthly, by payment mode, with the follow-up list), payments received, dues and overdue, loans, outstanding balances, customers and expenses. A loan's schedule can be printed from its page.
+Still to build: schedule correction after a loan is active, penalties, WhatsApp share buttons for payments and due lists, Excel export of the cash ledger, settings page. Owner drawings and DB_Admin reversal of manual cash entries are built (D-8). Open: D-10 (may a drawing breach the minimum reserve? currently refused).
+
+## Architecture in one paragraph
+Browsers **read** Firestore directly (role-based rules) and **write only through** `POST /api/command` (`src/server/*`, bundled to `api/command.js`).
+The server re-derives every amount with the ported engines, checks the caller's role from Firestore, and writes data + ledger + audit in one transaction.
+Every command is idempotent on a client `requestId`. `api/command.js` is generated (`npm run build:api`) and committed; CI fails if it is stale.
 
 ## Commands
 ```bash
@@ -18,9 +32,13 @@ npm test                 # pure tests (engines, utils, roles) — no Firebase/Ja
 npm run test:emulators   # security-rules tests against the Firebase emulators (needs Java)
 npm run dev              # needs VITE_FIREBASE_* (see .env.example); otherwise shows a "not configured" screen
 npm run build
+npm run e2e:smoke        # real-browser test of the main flow against the emulators (needs Java + Chromium)
 ```
 
-## Setting up a Yavira Firebase project (once)
+## Going live
+Follow **`docs/SETUP_GUIDE.md`** (Firebase project, rules, first admin, Vercel, live checklist). `npm run check:setup` verifies the project read-only.
+
+## Setting up a Yavira Firebase project (once) — short version
 1. Create a **new** Firebase project (never reuse another business's); enable Firestore and Authentication → Email/Password.
 2. Copy the web-app config into `.env.local` (see `.env.example`) and into Vercel project env vars.
 3. Deploy rules: `firebase deploy --only firestore:rules,firestore:indexes --project <project-id>`.

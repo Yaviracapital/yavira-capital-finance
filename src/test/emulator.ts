@@ -81,3 +81,26 @@ export async function outcome(promise: Promise<unknown>): Promise<'allowed' | 'd
     throw e
   }
 }
+
+/** A real Firebase ID token (from the Auth emulator) for `username`, exactly what a browser would send to the API. */
+export async function idTokenFor(username: string): Promise<string> {
+  const app = initializeApp({ apiKey: 'test', projectId: PROJECT_ID, authDomain: `${PROJECT_ID}.firebaseapp.com` }, `token-${counter++}-${getApps().length}`)
+  clientApps.push(app)
+  const auth = getAuth(app)
+  connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true })
+  const cred = await signInWithEmailAndPassword(auth, usernameToEmail(username), TEST_PASSWORD)
+  return cred.user.getIdToken()
+}
+
+/** Signs in with an arbitrary password (client SDK, Auth emulator). Resolves to the uid or rejects with the Firebase error. */
+export async function signInWith(username: string, password: string): Promise<string> {
+  const app = initializeApp({ apiKey: 'test', projectId: PROJECT_ID, authDomain: `${PROJECT_ID}.firebaseapp.com` }, `signin-${counter++}-${getApps().length}`)
+  clientApps.push(app)
+  const auth = getAuth(app)
+  connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true })
+  return (await signInWithEmailAndPassword(auth, usernameToEmail(username), password)).user.uid
+}
+
+export function adminAuthForTests() {
+  return getAdminAuth(adminApp())
+}
