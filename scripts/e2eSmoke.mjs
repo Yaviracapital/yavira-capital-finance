@@ -396,6 +396,44 @@ try {
   check('Phone: the Menu button opens the full navigation drawer with the logo', (await a.evaluate(() => Math.round(document.querySelector('.sidebar').getBoundingClientRect().left))) === 0 && (await a.locator('.sidebar .nav-label:has-text("Cash ledger")').isVisible()))
   await a.setViewportSize({ width: 1440, height: 900 })
 
+  // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
+  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/collections', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/users', '/users/new', '/audit-logs', '/settings']
+  const STAFF_DENIED = new Set(['/customers/new', '/loans/new', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
+  const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
+  const problems = []
+  for (const [roleName, page, allowedFn] of roles) {
+    const errors = []
+    const onErr = (e) => errors.push(String(e.message ?? e).slice(0, 120))
+    page.on('pageerror', onErr)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    for (const route of ALL) {
+      await page.goto(`${BASE}${route}`)
+      const allowed = allowedFn(route)
+      await page.waitForSelector(allowed ? 'main h1, main h2' : '.denied', { timeout: 15000 }).catch(() => problems.push(`${roleName} ${route}: nothing rendered`))
+      await page.waitForTimeout(250)
+      const denied = (await page.locator('.denied').count()) > 0
+      const body = await page.textContent('body')
+      if (denied === allowed) problems.push(`${roleName} ${route}: expected ${allowed ? 'access' : 'denial'}`)
+      if (/Missing or insufficient permissions|Something went wrong|undefined|NaN/.test(body)) problems.push(`${roleName} ${route}: error/garbage text on page`)
+    }
+    const navLabels = await page.locator('nav[aria-label="Main"] .nav-label').allTextContents()
+    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Settings']
+    if (JSON.stringify(navLabels) !== JSON.stringify(expectNav)) problems.push(`${roleName} sidebar shows ${navLabels.join(', ')}`)
+    if (roleName === 'DB_Admin') {
+      for (const w of [820, 390]) {
+        await page.setViewportSize({ width: w, height: 900 })
+        for (const route of ALL) {
+          await page.goto(`${BASE}${route}`); await page.waitForSelector('main h1, main h2'); await page.waitForTimeout(150)
+          if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) problems.push(`${w}px ${route}: page scrolls sideways`)
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
+    page.off('pageerror', onErr)
+    if (errors.length) problems.push(`${roleName}: uncaught errors ${errors.join(' | ')}`)
+  }
+  check(`All ${ALL.length} screens as DB_Admin, Manager and Staff: correct access, correct sidebar, no errors, no sideways scrolling on tablet or phone`, problems.length === 0, problems.slice(0, 6).join(' ;; '))
+
   // Screenshots (opt-in)
   if (SHOTS) {
     const fresh = await newPage()

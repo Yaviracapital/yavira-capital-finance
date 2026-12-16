@@ -30,6 +30,11 @@ function devApi(): Plugin {
 // emulator live in *.emulator.test.ts and run through vitest.emulator.config.ts.
 export default defineConfig({
   plugins: [react(), devApi()],
+  build: {
+    // The Firebase SDK is large and changes rarely: its own file is cached across deployments, so a release only re-downloads our code.
+    rollupOptions: { output: { manualChunks: { firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'] } } },
+    chunkSizeWarningLimit: 720,
+  },
   test: {
     environment: 'node',
     globals: true,

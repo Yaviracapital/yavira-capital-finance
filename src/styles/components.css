@@ -96,8 +96,8 @@ input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; accent-
 .search-field input:not([type='checkbox']):not([type='radio']) { padding-left: 2.3rem; }
 
 /* ---------- Tables ---------- */
-.table-wrap, .table-scroll { overflow-x: auto; margin: 0 0 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); -webkit-overflow-scrolling: touch; }
-.table-wrap > .table, .table-scroll > .table { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.table-wrap { overflow-x: auto; margin: 0 0 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); -webkit-overflow-scrolling: touch; }
+.table-wrap > .table { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
 .table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 0 0 1.1rem; background: var(--surface); }
 .table > .table, .table td > .table { margin: 0; }
 .table thead th { padding: 0.72rem 0.9rem; background: var(--surface-2); color: var(--muted); border-bottom: 1px solid var(--line); font-size: 0.66rem; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; text-align: left; white-space: nowrap; position: sticky; top: 0; }
@@ -111,7 +111,6 @@ input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; accent-
 .table tfoot td { background: var(--surface-2); font-weight: 700; color: var(--plum); border-top: 1px solid var(--line); }
 .table input, .table select { min-height: 34px; padding: 0.3rem 0.55rem; font-size: 0.84rem; min-width: 110px; }
 .row-late > td { background: var(--bad-soft) !important; }
-.table-scroll .table { min-width: 860px; }
 .audit-detail > td { background: var(--surface-2) !important; padding: 0.6rem 0.9rem; }
 .pagination { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.7rem 1rem; border-top: 1px solid var(--line); background: var(--surface-2); font-size: 0.78rem; color: var(--muted); }
 .table-note { padding: 0.65rem 1rem; border-top: 1px solid var(--line); background: var(--surface-2); font-size: 0.76rem; color: var(--muted); }

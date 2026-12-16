@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BRAND } from '../../config/brand'
 import { useAuth } from '../../auth/AuthContext'
 import { can } from '../../auth/roles'
 import { Icon } from '../ui/Icon'
+import { Loading } from '../ui'
 import { Breadcrumbs, crumbsFor } from './Breadcrumbs'
 import { BOTTOM_NAV_PATHS, NAV_GROUPS } from './navConfig'
 
@@ -83,7 +84,7 @@ export function AppShell() {
             )}
           </div>
         </header>
-        <main className="page"><Outlet /></main>
+        <main className="page"><Suspense fallback={<Loading />}><Outlet /></Suspense></main>
         <footer className="app-footer no-print">{BRAND.appName}</footer>
       </div>
 
