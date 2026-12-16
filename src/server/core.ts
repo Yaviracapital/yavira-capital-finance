@@ -1,0 +1,122 @@
+// Shared building blocks for server commands. Commands run with the Firebase Admin SDK (which bypasses
+// firestore.rules), so EVERY command must (1) resolve the actor's role from Firestore, (2) check it, (3) validate
+// all input itself, and (4) write the audit entry in the same transaction as the change. Nothing here trusts the client.
+import type { Firestore, Transaction } from 'firebase-admin/firestore'
+import type { UserRole, ProfileRow, AuditAction } from '../types/database.types'
+import { BUSINESS } from '../config/business'
+
+export class CommandError extends Error {
+  status: number
+  constructor(message: string, status = 400) {
+    super(message)
+    this.status = status
+  }
+}
+
+export interface ServerContext {
+  db: Firestore
+  /** Injectable clock so tests are deterministic. */
+  now: () => Date
+}
+
+export interface Actor {
+  uid: string
+  role: UserRole
+  fullName: string
+}
+
+export async function resolveActor(ctx: ServerContext, uid: string): Promise<Actor> {
+  const snap = await ctx.db.collection('profiles').doc(uid).get()
+  const profile = snap.data() as ProfileRow | undefined
+  if (!profile || !profile.active || profile.deleted_at || !(BUSINESS.roles as readonly string[]).includes(profile.role)) {
+    throw new CommandError('Not authorized: no active account for this action.', 403)
+  }
+  return { uid, role: profile.role, fullName: profile.full_name }
+}
+
+export function requireRole(actor: Actor, allowed: readonly UserRole[]): void {
+  if (!allowed.includes(actor.role)) throw new CommandError('Not authorized: your role does not permit this action.', 403)
+}
+
+// ---- input validation (no external dependency) -----------------------------------------------------------------
+
+type Obj = Record<string, unknown>
+export function asObject(value: unknown): Obj {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new CommandError('Invalid request body.')
+  return value as Obj
+}
+
+export function str(input: Obj, key: string, opts: { required?: boolean; max?: number } = {}): string | null {
+  const v = input[key]
+  if (v === undefined || v === null || v === '') {
+    if (opts.required) throw new CommandError(`${key} is required.`)
+    return null
+  }
+  if (typeof v !== 'string') throw new CommandError(`${key} must be text.`)
+  const t = v.trim()
+  if (opts.required && !t) throw new CommandError(`${key} is required.`)
+  if (t.length > (opts.max ?? 500)) throw new CommandError(`${key} is too long.`)
+  return t || null
+}
+
+export function reqStr(input: Obj, key: string, max?: number): string {
+  return str(input, key, { required: true, max }) as string
+}
+
+export function isoDate(input: Obj, key: string, required = true): string | null {
+  const v = str(input, key, { required })
+  if (v === null) return null
+  const d = new Date(`${v}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) throw new CommandError(`${key} must be a real date (YYYY-MM-DD).`)
+  return v
+}
+
+/** A money string: digits with at most 2 decimals. `allowZero` for fields such as interest. */
+export function money(input: Obj, key: string, opts: { allowZero?: boolean } = {}): string {
+  const v = reqStr(input, key)
+  if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new CommandError(`${key} must be an amount with at most 2 decimals.`)
+  if (!opts.allowZero && Number(v) <= 0) throw new CommandError(`${key} must be greater than zero.`)
+  return v
+}
+
+export function requestId(input: Obj): string {
+  const v = reqStr(input, 'requestId')
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(v)) throw new CommandError('Invalid requestId.')
+  return v
+}
+
+// ---- counters + audit (both are server-only) ------------------------------------------------------------------
+
+export function formatCode(prefix: string, value: number, width = 6): string {
+  return `${prefix}-${String(value).padStart(width, '0')}`
+}
+
+/** Reads the counter inside the transaction; call `commit` after all reads. Codes never get reused or skipped on failure. */
+export async function reserveCounter(tx: Transaction, db: Firestore, name: string): Promise<{ value: number; commit: () => void }> {
+  const ref = db.collection('counters').doc(name)
+  const snap = await tx.get(ref)
+  const value = ((snap.data()?.value as number | undefined) ?? 0) + 1
+  return { value, commit: () => tx.set(ref, { value }) }
+}
+
+export function writeAudit(
+  tx: Transaction,
+  ctx: ServerContext,
+  id: string,
+  actor: Actor,
+  action: AuditAction,
+  module: string,
+  recordId: string | null,
+  oldData: unknown,
+  newData: unknown,
+): void {
+  tx.set(ctx.db.collection('audit_logs').doc(id), {
+    user_id: actor.uid,
+    action,
+    module,
+    record_id: recordId,
+    old_data: oldData === null || oldData === undefined ? null : JSON.parse(JSON.stringify(oldData)),
+    new_data: newData === null || newData === undefined ? null : JSON.parse(JSON.stringify(newData)),
+    created_at: ctx.now().toISOString(),
+  })
+}
