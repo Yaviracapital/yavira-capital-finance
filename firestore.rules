@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// PHASE 1 RULES: deny-by-default. Only the `profiles` collection is open (own profile read, narrow self-update,
+// DB_Admin management). EVERY other collection is closed until its rules are written and emulator-tested in Phase 2,
+// so nothing can be read or written by accident. Profiles are created ONLY by the Admin SDK (bootstrap script and the
+// create-user server function), never by a client.
+//
+// Roles (decision E-1): DB_Admin, Manager, Staff. Role is read from the caller's OWN profile document, never from the client.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() { return request.auth != null; }
+    function myProfile() { return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data; }
+    function isActive() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && myProfile().active == true
+        && myProfile().deleted_at == null;
+    }
+    function isDbAdmin() { return isActive() && myProfile().role == 'DB_Admin'; }
+    function isStaffOrAbove() {
+      return isActive() && (myProfile().role in ['DB_Admin', 'Manager', 'Staff']);
+    }
+    function onlyChangedKeys(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /profiles/{uid} {
+      // A user can always read their OWN profile (even when disabled) so login can discover the account is disabled.
+      allow read: if isStaffOrAbove() || (isSignedIn() && request.auth.uid == uid);
+      allow create: if false;
+      // DB_Admin may edit any profile; an ACTIVE user may only touch these self-service fields (never role/active/deleted_*).
+      // (IM's original let a disabled account keep editing its own profile; caught by profiles.emulator.test.ts.)
+      allow update: if isDbAdmin()
+        || (isActive() && request.auth.uid == uid
+            && onlyChangedKeys(['full_name', 'phone', 'updated_at', 'last_login_at', 'must_change_password']));
+      allow delete: if false; // archive with deleted_at instead
+    }
+
+    // Everything else: closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

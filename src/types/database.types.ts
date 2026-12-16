@@ -1,0 +1,290 @@
+// Firestore document shapes for Yavira Capital Finance.
+//
+// Derived from the IM Enterprises Finance model (see docs/PORTING_NOTES.md) and PRUNED to the decided
+// Yavira scope: no Partner role/investors, no broker commission, no loan consolidation.
+// Every field the retained engines read keeps its IM name and meaning, so the engines (and their tests)
+// port unchanged. Money = 2-dp string (`Money`); dates = "YYYY-MM-DD"; instants = ISO timestamps.
+//
+// Reserved values: `RepaymentFrequency 'ten_days'` and `LoanStatus 'cancelled' | 'consolidated'` are kept in the
+// unions ONLY because the byte-identical financialEngine still branches on them. Decisions B-2/B-9/B-10 say
+// the Yavira UI and services never offer or set them.
+
+export type UserRole = 'DB_Admin' | 'Manager' | 'Staff'
+
+export type RepaymentFrequency = 'daily' | 'weekly' | 'ten_days' | 'two_weeks' | 'monthly' | 'other'
+export type LoanStatus = 'active' | 'closed' | 'overdue' | 'cancelled' | 'consolidated'
+export type InstallmentStatus = 'unpaid' | 'partial' | 'paid'
+export type PaymentMode = 'cash' | 'cheque' | 'rtgs' | 'online' | 'upi' | 'bank_transfer' | 'other'
+
+export type AuditAction =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'collection'
+  | 'loan_creation'
+  | 'loan_closure'
+  | 'settings_change'
+  | 'schedule_activated'
+  | 'schedule_corrected'
+
+export interface ProfileRow {
+  id: string // == Firebase Auth uid
+  full_name: string
+  username: string
+  role: UserRole
+  phone: string | null
+  active: boolean
+  last_login_at: string | null
+  created_at: string
+  updated_at: string
+  created_by: string | null
+  deleted_at: string | null
+  deleted_by: string | null
+  /** True after a Setup Code / admin reset: forces the Change Password screen on next login. */
+  must_change_password: boolean
+}
+
+export interface CustomerRow {
+  id: string
+  customer_code: string
+  name: string
+  mobile: string
+  short_name: string | null
+  alt_mobile: string | null
+  address: string | null
+  area: string | null
+  district: string | null
+  state: string | null
+  country: string
+  occupation: string | null
+  reference_name: string | null
+  reference_mobile: string | null
+  notes: string | null
+  active: boolean
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  deleted_at: string | null
+  deleted_by: string | null
+}
+
+export interface LoanRow {
+  id: string
+  loan_code: string
+  customer_id: string
+  loan_amount: string
+  interest_amount: string // flat amount entered per loan (decision B-1)
+  total_repayment: string
+  number_of_installments: number
+  repayment_frequency: RepaymentFrequency
+  custom_frequency_days: number | null
+  monthly_payment_dates: number[] | null
+  start_date: string // first installment due date
+  end_date: string
+  loan_issue_date: string // disbursement date; mandatory, distinct from start_date
+  status: LoanStatus
+  contact_person: string | null
+  contact_number: string | null
+  capital_pool_id: string
+  /** 1 when first activated, +1 per confirmed schedule correction. */
+  schedule_version: number
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  deleted_at: string | null
+  deleted_by: string | null
+}
+
+export interface LoanInstallmentRow {
+  id: string
+  loan_id: string
+  installment_number: number
+  due_date: string
+  installment_amount: string
+  amount_paid: string
+  remaining_amount: string
+  status: InstallmentStatus
+  payment_date: string | null
+  remarks: string | null
+  /** Manual late-fee figure (decision B-5); never part of outstanding. */
+  penalty_amount: string
+  /** Pro-rata split of installment_amount, fixed at schedule creation (capitalEngine.splitInstallmentPrincipalInterest). */
+  principal_component: string
+  interest_component: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CollectionRow {
+  id: string
+  receipt_number: string
+  loan_id: string
+  customer_id: string
+  installment_id: string
+  payment_amount: string
+  payment_date: string
+  payment_mode: PaymentMode
+  collector_id: string | null
+  notes: string | null
+  created_at: string
+  deleted_at: string | null
+  deleted_by: string | null
+}
+
+export interface ReceiptRow {
+  id: string
+  collection_id: string
+  receipt_number: string
+  previous_outstanding: string
+  current_outstanding: string
+  generated_at: string
+  generated_by: string | null
+  deleted_at: string | null
+  deleted_by: string | null
+}
+
+export interface ExpenseCategoryRow {
+  id: string
+  name: string
+  active: boolean
+  created_at: string
+}
+
+export interface ExpenseRow {
+  id: string
+  expense_date: string
+  category_id: string
+  description: string | null
+  amount: string
+  payment_mode: PaymentMode
+  capital_pool_id: string | null
+  created_by: string | null
+  created_at: string
+  deleted_at: string | null
+  deleted_by: string | null
+}
+
+export interface AuditLogRow {
+  id: string
+  user_id: string | null
+  action: AuditAction
+  module: string
+  record_id: string | null
+  old_data: Record<string, unknown> | null
+  new_data: Record<string, unknown> | null
+  created_at: string
+}
+
+export interface SettingRow {
+  key: string
+  value: Record<string, unknown>
+  updated_by: string | null
+  updated_at: string
+}
+
+// ---------------------------------------------------------------------------------------
+// Capital ledger for the OWNER'S OWN FUNDS (decision D-7). Single pool, append-only.
+// ---------------------------------------------------------------------------------------
+export type CapitalPoolStatus = 'active' | 'inactive'
+
+export interface CapitalPoolRow {
+  id: string
+  pool_code: string
+  name: string
+  is_default: boolean
+  /** Minimum cash balance new lending must not breach (configurable setting). */
+  minimum_reserve: string
+  status: CapitalPoolStatus
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type CapitalTransactionType =
+  | 'loan_disbursement'
+  | 'loan_disbursement_reversal'
+  | 'loan_repayment'
+  | 'loan_repayment_reversal'
+  | 'business_expense'
+  | 'business_expense_reversal'
+  /** Owner puts money into the business (written by the owner-capital entry screen). */
+  | 'additional_capital'
+  | 'other_income'
+  | 'other_expense'
+
+export type CapitalTransactionDirection = 'in' | 'out'
+export type CapitalTransactionReferenceType = 'loan' | 'collection' | 'expense' | 'manual'
+
+export interface CapitalTransactionRow {
+  id: string
+  capital_pool_id: string
+  date: string
+  type: CapitalTransactionType
+  direction: CapitalTransactionDirection
+  amount: string
+  reference_type: CapitalTransactionReferenceType
+  reference_id: string
+  description: string | null
+  created_by: string | null
+  created_at: string
+}
+
+// ---------------------------------------------------------------------------------------
+// Repayment schedule preview / draft / confirm workflow.
+// ---------------------------------------------------------------------------------------
+export type ScheduleDraftStatus = 'draft' | 'activating' | 'confirmed' | 'discarded'
+
+export interface ScheduleDraftLine {
+  installment_number: number
+  line_key: string
+  installment_id: string | null
+  due_date: string
+  installment_amount: string
+  base_due_date: string | null
+  base_installment_amount: string | null
+  base_amount_paid: string | null
+  base_updated_at: string | null
+  locked: boolean
+}
+
+export interface ScheduleDraftRow {
+  id: string
+  kind: 'new_loan' | 'existing_loan'
+  loan_id: string | null
+  loan_input: Record<string, unknown> | null
+  base_schedule_version: number | null
+  lines: ScheduleDraftLine[]
+  status: ScheduleDraftStatus
+  reason: string | null
+  created_by: string
+  updated_by: string
+  created_at: string
+  updated_at: string
+  confirmed_by: string | null
+  confirmed_at: string | null
+  resulting_version: number | null
+  pending_loan_id: string | null
+  activation_started_at: string | null
+}
+
+export interface ScheduleSnapshotLine {
+  installment_number: number
+  due_date: string
+  installment_amount: string
+  principal_component: string
+  interest_component: string
+  amount_paid: string
+}
+
+export interface ScheduleRevisionRow {
+  id: string // `${loan_id}_v${version}`
+  loan_id: string
+  version: number
+  action: 'activated' | 'corrected'
+  reason: string | null
+  before: ScheduleSnapshotLine[] | null
+  after: ScheduleSnapshotLine[]
+  draft_id: string
+  actor_id: string
+  created_at: string
+}
