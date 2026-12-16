@@ -43,6 +43,11 @@ var BUSINESS = {
   limits: { minLoanAmount: null, maxLoanAmount: null, maxInstallments: 300 },
   /** D-4 (OPEN value): the minimum cash reserve is a setting the owner supplies before go-live. */
   defaultMinimumReserve: "0.00",
+  /**
+   * D-10 (OPEN, safe default): may the owner draw money that would take Business Cash below the minimum reserve?
+   * false = such a drawing is refused (the same rule IM applies to partner withdrawals). Change only by an explicit decision.
+   */
+  drawingsMayBreachReserve: false,
   /** Prefixes for human-readable codes: PREFIX-000001 (decision A-4: format kept, letters configurable). */
   codePrefixes: { customer: "CUST", loan: "LOAN", receipt: "RCPT", pool: "POOL" },
   /** G-1: India-only. */
@@ -515,10 +520,22 @@ var CASH_IN = /* @__PURE__ */ new Set([
   "loan_disbursement_reversal",
   "business_expense_reversal",
   "additional_capital",
-  "other_income"
+  "other_income",
+  // Reversals of a cash-OUT manual type move cash back IN (D-8).
+  "other_expense_reversal",
+  "owner_drawing_reversal"
 ]);
 function directionForCapitalTransactionType(type) {
   return CASH_IN.has(type) ? "in" : "out";
+}
+function computeBusinessCash(transactions, poolId) {
+  let total = new Decimal2(0);
+  for (const t of transactions) {
+    if (t.capital_pool_id !== poolId) continue;
+    const amt = toDecimal2(t.amount);
+    total = directionForCapitalTransactionType(t.type) === "in" ? total.plus(amt) : total.minus(amt);
+  }
+  return toMoney(total);
 }
 
 // src/engine/scheduleEngine.ts
@@ -1128,16 +1145,24 @@ async function seedDefaultExpenseCategories(ctx, actor, _rawInput) {
 }
 
 // src/server/ledger.ts
+import Decimal4 from "decimal.js";
 var MANUAL_KINDS = {
   owner_capital: "additional_capital",
   other_income: "other_income",
-  other_expense: "other_expense"
+  other_expense: "other_expense",
+  owner_drawing: "owner_drawing"
+};
+var REVERSAL_OF = {
+  additional_capital: "additional_capital_reversal",
+  other_income: "other_income_reversal",
+  other_expense: "other_expense_reversal",
+  owner_drawing: "owner_drawing_reversal"
 };
 async function recordManualLedgerEntry(ctx, actor, rawInput) {
   requireRole(actor, ["DB_Admin", "Manager"]);
   const input = asObject(rawInput);
   const kind = reqStr(input, "kind");
-  if (!Object.prototype.hasOwnProperty.call(MANUAL_KINDS, kind)) throw new CommandError("Choose owner capital, other income or other expense.");
+  if (!Object.prototype.hasOwnProperty.call(MANUAL_KINDS, kind)) throw new CommandError("Choose owner capital, owner drawing, other income or other expense.");
   const date = isoDate(input, "date");
   const amount = money(input, "amount");
   const description = reqStr(input, "description", 300);
@@ -1149,7 +1174,16 @@ async function recordManualLedgerEntry(ctx, actor, rawInput) {
     const existing = await tx.get(ref);
     if (existing.exists) return { id, ...existing.data() };
     const { pool, commit } = await loadOrPlanPool(tx, ctx, actor, null);
+    const guard = kind === "owner_drawing" ? await reserveCounter(tx, ctx.db, "drawing_guard") : null;
+    if (kind === "owner_drawing" && !BUSINESS.drawingsMayBreachReserve) {
+      const rows = (await tx.get(ctx.db.collection("capital_transactions").where("capital_pool_id", "==", pool.id))).docs.map((d) => ({ id: d.id, ...d.data() }));
+      const cashAfter = new Decimal4(computeBusinessCash(rows, pool.id)).minus(amount);
+      if (cashAfter.lessThan(pool.minimum_reserve)) {
+        throw new CommandError(`This drawing would take Business Cash to ${cashAfter.toFixed(2)}, below the minimum reserve of ${pool.minimum_reserve}. Nothing was saved.`, 409);
+      }
+    }
     const now = ctx.now().toISOString();
+    guard?.commit();
     const row = { id, capital_pool_id: pool.id, date, type, direction: directionForCapitalTransactionType(type), amount, reference_type: "manual", reference_id: id, description, created_by: actor.uid, created_at: now };
     commit();
     const doc = { ...row };
@@ -1174,6 +1208,41 @@ async function setMinimumReserve(ctx, actor, rawInput) {
     return after;
   });
 }
+async function reverseManualLedgerEntry(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const entryId = reqStr(input, "entryId", 140);
+  const reason = str(input, "reason", { required: true, max: 300 });
+  if (reason.length < 3) throw new CommandError("Give a reason (at least 3 characters).");
+  const reversalId = `manualrev_${entryId}`;
+  return ctx.db.runTransaction(async (tx) => {
+    const [originalSnap, reversalSnap] = await Promise.all([tx.get(ctx.db.collection("capital_transactions").doc(entryId)), tx.get(ctx.db.collection("capital_transactions").doc(reversalId))]);
+    if (reversalSnap.exists) return { id: reversalId, ...reversalSnap.data() };
+    const original = originalSnap.exists ? { id: entryId, ...originalSnap.data() } : void 0;
+    if (!original) throw new CommandError("Ledger entry not found.", 404);
+    const reversalType = original.reference_type === "manual" ? REVERSAL_OF[original.type] : void 0;
+    if (!reversalType) throw new CommandError("Only manual cash entries can be reversed here. Reverse loans, payments and expenses from their own pages.", 409);
+    const now = ctx.now().toISOString();
+    const row = {
+      id: reversalId,
+      capital_pool_id: original.capital_pool_id,
+      date: original.date,
+      type: reversalType,
+      direction: directionForCapitalTransactionType(reversalType),
+      amount: original.amount,
+      reference_type: "manual",
+      reference_id: entryId,
+      description: `Reversal: ${reason}`,
+      created_by: actor.uid,
+      created_at: now
+    };
+    const doc = { ...row };
+    delete doc.id;
+    tx.set(ctx.db.collection("capital_transactions").doc(reversalId), doc);
+    writeAudit(tx, ctx, `aud_${reversalId}`, actor, "update", "capital_transactions", entryId, original, row);
+    return row;
+  });
+}
 
 // src/server/router.ts
 var COMMANDS = {
@@ -1191,6 +1260,7 @@ var COMMANDS = {
   updateExpenseCategory,
   seedDefaultExpenseCategories,
   recordManualLedgerEntry,
+  reverseManualLedgerEntry,
   setMinimumReserve
 };
 async function runCommand(ctx, uid, name, input) {

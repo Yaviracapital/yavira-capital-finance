@@ -32,6 +32,13 @@ Business Cash / closing balances are unaffected (these two columns never feed th
 Pinned by two tests in `capitalEngine.test.ts` (the first failed before the fix with `20000.01`).
 Known remaining: `computeDayLedgerLines` still rounds each line separately, so a per-line breakdown can differ from its day's figure by a paisa.
 
+## Behaviour change #2 (new ledger types, test-first) — owner drawings and manual-entry reversals (decision D-8)
+`capitalEngine` gained ledger types `owner_drawing` (cash out) and `additional_capital_reversal`, `other_income_reversal`, `other_expense_reversal`,
+`owner_drawing_reversal`, a `ownerDrawing` Daily Ledger column, and matching `computeDayLedgerLines` columns. Reversals subtract from the column of the entry they
+reverse (like `business_expense_reversal` already did), so a reversed pair nets to zero. No existing formula changed.
+Also added: a compile-time exhaustiveness check (`never`) in both ledger switches, so a ledger type that is not handled is a TYPE ERROR instead of an amount that silently
+drops out of the Daily Ledger (IM had no such check). Pinned by the "closing equals Business Cash for every ledger type" test, extended with the new types.
+
 ## New (not in IM) — improvements already made
 * `config/brand.ts`, `config/business.ts`: all brand and rule constants in one place (IM had them in ~30 files).
 * **No silent local mode**: a deployment missing Firebase config shows a "not configured" screen (IM silently fell back to browser storage).

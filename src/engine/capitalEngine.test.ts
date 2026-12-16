@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeBusinessCash,
+  directionForCapitalTransactionType,
   computeDailyCapitalLedger,
   computeDayLedgerLines,
   hideNettedDeletedPayments,
@@ -299,6 +300,7 @@ describe('Daily Master Capital Ledger closing equals Business Cash for every led
   const TYPES = [
     'loan_disbursement', 'loan_disbursement_reversal', 'loan_repayment', 'loan_repayment_reversal',
     'business_expense', 'business_expense_reversal', 'additional_capital', 'other_income', 'other_expense',
+    'owner_drawing', 'additional_capital_reversal', 'other_income_reversal', 'other_expense_reversal', 'owner_drawing_reversal',
   ] as const
 
   it('closing equals Business Cash for every ledger type', () => {
@@ -318,6 +320,35 @@ describe('Daily Master Capital Ledger closing equals Business Cash for every led
     expect(slice[0]).toMatchObject({ opening: '1000000.00', closing: '700000.00' })
   })
 
+})
+
+describe('owner drawings and manual-entry reversals (decision D-8)', () => {
+  it('direction: a drawing and the reversals of capital/income move cash OUT; reversals of a drawing/expense move it IN', () => {
+    for (const type of ['owner_drawing', 'additional_capital_reversal', 'other_income_reversal'] as const) expect(directionForCapitalTransactionType(type)).toBe('out')
+    for (const type of ['owner_drawing_reversal', 'other_expense_reversal'] as const) expect(directionForCapitalTransactionType(type)).toBe('in')
+  })
+  it('Business Cash and the Daily Ledger both reflect a drawing, and a reversal nets its column back to zero', () => {
+    const txs = [
+      tx({ id: 'a', date: '2026-10-01', type: 'additional_capital', amount: '500000.00' }),
+      tx({ id: 'b', date: '2026-10-02', type: 'owner_drawing', direction: 'out', amount: '120000.00' }),
+      tx({ id: 'c', date: '2026-10-03', type: 'owner_drawing_reversal', direction: 'in', amount: '120000.00' }),
+      tx({ id: 'd', date: '2026-10-04', type: 'additional_capital_reversal', direction: 'out', amount: '50000.00' }),
+    ]
+    expect(computeBusinessCash(txs, 'pool-1')).toBe('450000.00')
+    const rows = computeDailyCapitalLedger(txs, 'pool-1')
+    expect(rows.map((r) => [r.date, r.ownerDrawing, r.additionalCapital, r.closing])).toEqual([
+      ['2026-10-01', '0.00', '500000.00', '500000.00'],
+      ['2026-10-02', '120000.00', '0.00', '380000.00'],
+      ['2026-10-03', '-120000.00', '0.00', '500000.00'],
+      ['2026-10-04', '0.00', '-50000.00', '450000.00'],
+    ])
+    expect(rows[rows.length - 1].closing).toBe(computeBusinessCash(txs, 'pool-1'))
+  })
+  it('the per-day line breakdown feeds the same columns', () => {
+    const lines = computeDayLedgerLines([tx({ id: 'b', date: '2026-10-02', type: 'owner_drawing', direction: 'out', amount: '120000.00' })], 'pool-1', '2026-10-02')
+    expect(lines[0].columns).toEqual([{ column: 'ownerDrawing', amount: '120000.00' }])
+    expect(lines[0].direction).toBe('out')
+  })
 })
 
 describe('computeBusinessCash', () => {

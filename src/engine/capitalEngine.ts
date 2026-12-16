@@ -77,6 +77,8 @@ export interface DailyCapitalLedgerRow {
   date: string
   opening: Money
   additionalCapital: Money
+  /** Owner drawings (decision D-8), net of reversals. */
+  ownerDrawing: Money
   loanDisbursement: Money
   loanRepayment: Money
   // The same loanRepayment total, split into its principal/interest portions -- always summing
@@ -148,6 +150,9 @@ const CASH_IN: ReadonlySet<CapitalTransactionType> = new Set([
   'business_expense_reversal',
   'additional_capital',
   'other_income',
+  // Reversals of a cash-OUT manual type move cash back IN (D-8).
+  'other_expense_reversal',
+  'owner_drawing_reversal',
 ])
 
 /**
@@ -197,6 +202,7 @@ export function computeDailyCapitalLedger(
     const opening = runningClosing
     const sums = {
       additionalCapital: new Decimal(0),
+      ownerDrawing: new Decimal(0),
       loanDisbursement: new Decimal(0),
       loanRepayment: new Decimal(0),
       principalCollected: new Decimal(0),
@@ -244,17 +250,40 @@ export function computeDailyCapitalLedger(
         case 'other_expense':
           sums.otherExpense = sums.otherExpense.plus(amt)
           break
+        case 'owner_drawing':
+          sums.ownerDrawing = sums.ownerDrawing.plus(amt)
+          break
+        // Manual-entry reversals net their own column back down, exactly like business_expense_reversal does.
+        case 'additional_capital_reversal':
+          sums.additionalCapital = sums.additionalCapital.minus(amt)
+          break
+        case 'other_income_reversal':
+          sums.otherIncome = sums.otherIncome.minus(amt)
+          break
+        case 'other_expense_reversal':
+          sums.otherExpense = sums.otherExpense.minus(amt)
+          break
+        case 'owner_drawing_reversal':
+          sums.ownerDrawing = sums.ownerDrawing.minus(amt)
+          break
+        default: {
+          // Compile-time guarantee: adding a ledger type without handling it here is a type error, never a silently
+          // dropped amount (the IM original had no such check, so an unhandled type made closing drift from Business Cash).
+          const unhandled: never = t.type
+          void unhandled
+        }
       }
     }
 
     const totalIn = sums.additionalCapital.plus(sums.loanRepayment).plus(sums.otherIncome)
-    const totalOut = sums.loanDisbursement.plus(sums.businessExpense).plus(sums.otherExpense)
+    const totalOut = sums.ownerDrawing.plus(sums.loanDisbursement).plus(sums.businessExpense).plus(sums.otherExpense)
     const closing = opening.plus(totalIn).minus(totalOut)
 
     rows.push({
       date,
       opening: toMoney(opening),
       additionalCapital: toMoney(sums.additionalCapital),
+      ownerDrawing: toMoney(sums.ownerDrawing),
       loanDisbursement: toMoney(sums.loanDisbursement),
       loanRepayment: toMoney(sums.loanRepayment),
       // PORTING FIX (see docs/PORTING_NOTES.md #1): principal is repayment minus the ROUNDED interest, so the two columns always add up
@@ -299,6 +328,7 @@ export function hideNettedDeletedPayments(transactions: CapitalTransactionRow[],
 /** Which Daily Ledger column a transaction feeds -- the same mapping computeDailyCapitalLedger applies. */
 export type DayLineColumn =
   | 'additionalCapital'
+  | 'ownerDrawing'
   | 'loanDisbursement'
   | 'principalCollected'
   | 'interestCollected'
@@ -352,6 +382,15 @@ export function computeDayLedgerLines(
         case 'additional_capital': columns = single('additionalCapital', amt); break
         case 'other_income': columns = single('otherIncome', amt); break
         case 'other_expense': columns = single('otherExpense', amt); break
+        case 'owner_drawing': columns = single('ownerDrawing', amt); break
+        case 'additional_capital_reversal': columns = single('additionalCapital', amt, true); break
+        case 'other_income_reversal': columns = single('otherIncome', amt, true); break
+        case 'other_expense_reversal': columns = single('otherExpense', amt, true); break
+        case 'owner_drawing_reversal': columns = single('ownerDrawing', amt, true); break
+        default: {
+          const unhandled: never = t.type
+          void unhandled
+        }
       }
       return {
         transaction: t,

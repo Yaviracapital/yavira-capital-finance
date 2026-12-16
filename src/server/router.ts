@@ -6,7 +6,7 @@ import { createCustomer, deleteCustomer, updateCustomer } from './customers'
 import { createLoan, deleteLoan } from './loans'
 import { recordCollection, reverseCollection } from './collections'
 import { createExpense, createExpenseCategory, deleteExpense, seedDefaultExpenseCategories, updateExpense, updateExpenseCategory } from './expenses'
-import { recordManualLedgerEntry, setMinimumReserve } from './ledger'
+import { recordManualLedgerEntry, reverseManualLedgerEntry, setMinimumReserve } from './ledger'
 
 type Handler = (ctx: ServerContext, actor: Actor, input: unknown) => Promise<unknown>
 
@@ -26,6 +26,7 @@ export const COMMANDS: Record<string, Handler> = {
   updateExpenseCategory,
   seedDefaultExpenseCategories,
   recordManualLedgerEntry,
+  reverseManualLedgerEntry,
   setMinimumReserve,
 }
 

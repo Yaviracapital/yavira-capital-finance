@@ -8,10 +8,12 @@ import { todayInBusinessZone } from '../../domain/businessDate'
 import { buildCollectionSplits } from '../../domain/collectionSplits'
 import { computeBusinessCash, computeDailyCapitalLedger, computeLiquidity, hideNettedDeletedPayments } from '../../engine/capitalEngine'
 import { cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader } from '../../components/ui'
+import type { CapitalTransactionRow } from '../../types/database.types'
 import { formatDateDMY } from '../../utils/date'
 
 const KINDS = [
   { value: 'owner_capital', label: 'Owner capital put in' },
+  { value: 'owner_drawing', label: 'Owner drawing (money taken out)' },
   { value: 'other_income', label: 'Other income (not a loan payment)' },
   { value: 'other_expense', label: 'Other expense (not in Expenses)' },
 ]
@@ -54,6 +56,7 @@ export function CashLedgerPage() {
           </div>
           {can(role, 'capitalPools', 'update') && <ReserveForm current={data.pool.minimum_reserve} onSaved={reload} />}
           <ManualEntry canWrite={can(role, 'capitalLedger', 'create')} onSaved={reload} />
+          <ManualEntriesList ledger={data.ledger} canReverse={can(role, 'capitalLedger', 'create') && role === 'DB_Admin'} onChanged={reload} />
           <h2>Daily ledger</h2>
           <div className="form-grid">
             <div className="field"><label htmlFor="from">From</label><input id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
@@ -61,15 +64,15 @@ export function CashLedgerPage() {
           </div>
           <div className="table-scroll">
             <table className="table">
-              <thead><tr><th>Date</th><th>Opening</th><th>Owner capital</th><th>Loans given</th><th>Principal received</th><th>Interest received</th><th>Expenses</th><th>Other income</th><th>Other expense</th><th>Closing</th></tr></thead>
+              <thead><tr><th>Date</th><th>Opening</th><th>Owner capital</th><th>Owner drawings</th><th>Loans given</th><th>Principal received</th><th>Interest received</th><th>Expenses</th><th>Other income</th><th>Other expense</th><th>Closing</th></tr></thead>
               <tbody>
                 {view.rows.map((r) => (
                   <tr key={r.date}>
-                    <td>{formatDateDMY(r.date)}</td><td><Money value={r.opening} /></td><td><Money value={r.additionalCapital} /></td><td><Money value={r.loanDisbursement} /></td><td><Money value={r.principalCollected} /></td>
+                    <td>{formatDateDMY(r.date)}</td><td><Money value={r.opening} /></td><td><Money value={r.additionalCapital} /></td><td><Money value={r.ownerDrawing} /></td><td><Money value={r.loanDisbursement} /></td><td><Money value={r.principalCollected} /></td>
                     <td><Money value={r.interestCollected} /></td><td><Money value={r.businessExpense} /></td><td><Money value={r.otherIncome} /></td><td><Money value={r.otherExpense} /></td><td><strong><Money value={r.closing} /></strong></td>
                   </tr>
                 ))}
-                {view.rows.length === 0 && <tr><td colSpan={10} className="muted">No cash movements in this period.</td></tr>}
+                {view.rows.length === 0 && <tr><td colSpan={11} className="muted">No cash movements in this period.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -136,5 +139,42 @@ function ManualEntry({ canWrite, onSaved }: { canWrite: boolean; onSaved: () => 
       <ErrorNote message={error} />
       <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button>
     </form>
+  )
+}
+
+const MANUAL_LABEL: Record<string, string> = { additional_capital: 'Owner capital', owner_drawing: 'Owner drawing', other_income: 'Other income', other_expense: 'Other expense' }
+
+function ManualEntriesList({ ledger, canReverse, onChanged }: { ledger: CapitalTransactionRow[]; canReverse: boolean; onChanged: () => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const manual = ledger.filter((t) => t.reference_type === 'manual' && MANUAL_LABEL[t.type]).sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at))
+  const reversed = new Set(ledger.filter((t) => t.reference_type === 'manual' && t.type.endsWith('_reversal')).map((t) => t.reference_id))
+  async function reverse(entry: CapitalTransactionRow) {
+    const reason = window.prompt(`Reverse this ${MANUAL_LABEL[entry.type].toLowerCase()} of ${entry.amount}? Enter the reason (kept in the audit log):`)
+    if (!reason) return
+    setError(null)
+    try {
+      await callCommand('reverseManualLedgerEntry', { entryId: entry.id, reason })
+      onChanged()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not reverse the entry.')
+    }
+  }
+  if (manual.length === 0) return null
+  return (
+    <section>
+      <h2>Manual entries</h2>
+      <ErrorNote message={error} />
+      <table className="table">
+        <thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Description</th><th /></tr></thead>
+        <tbody>
+          {manual.map((t) => (
+            <tr key={t.id} className={reversed.has(t.id) ? 'muted' : undefined}>
+              <td>{formatDateDMY(t.date)}</td><td>{MANUAL_LABEL[t.type]}</td><td><Money value={t.amount} /></td><td>{t.description}</td>
+              <td>{reversed.has(t.id) ? <span className="badge">reversed</span> : canReverse && <button type="button" className="secondary" onClick={() => void reverse(t)}>Reverse</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   )
 }

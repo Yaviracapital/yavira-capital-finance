@@ -152,6 +152,27 @@ try {
   await m.waitForSelector('h1:has-text("Cash ledger")')
   const seen675 = await m.waitForSelector('text=67,500.00', { timeout: 8000 }).then(() => true, () => false)
   check('Cash ledger reflects the Staff expense: 70,000 - 2,500 = 67,500', seen675, (await m.textContent('body')).replace(/\s+/g, ' ').slice(0, 300))
+
+  // 7. Owner drawing and its reversal
+  await m.goto(`${BASE}/cash-ledger`)
+  await m.waitForSelector('h1:has-text("Cash ledger")')
+  await m.waitForSelector('text=67,500.00')
+  await m.selectOption('#kind', 'owner_drawing')
+  await m.fill('#entryAmount', '10000'); await m.fill('#entryDescription', 'Owner drawing for travel')
+  await m.click('button:has-text("Save entry")')
+  const seen575 = await m.waitForSelector('text=57,500.00', { timeout: 8000 }).then(() => true, () => false)
+  check('Owner drawing of 10,000 lowers Business Cash to 57,500', seen575)
+  await m.reload()
+  await m.waitForSelector('text=Owner drawing for travel')
+  check('A Manager sees the manual entry but no Reverse button', (await m.locator('button:has-text("Reverse")').count()) === 0)
+  a.removeAllListeners('dialog')
+  a.on('dialog', (d) => d.accept('entered by mistake'))
+  await a.goto(`${BASE}/cash-ledger`)
+  await a.waitForSelector('text=Owner drawing for travel')
+  await a.locator('tr:has-text("Owner drawing for travel") button:has-text("Reverse")').click()
+  await a.waitForSelector('tr:has-text("Owner drawing for travel") .badge:has-text("reversed")')
+  const back675 = await a.waitForSelector('text=67,500.00', { timeout: 8000 }).then(() => true, () => false)
+  check('DB_Admin reverses the drawing; Business Cash returns to 67,500', back675)
 } catch (e) {
   check('smoke run completed without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
 } finally {

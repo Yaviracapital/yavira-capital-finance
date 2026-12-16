@@ -214,6 +214,13 @@ export type CapitalTransactionType =
   | 'additional_capital'
   | 'other_income'
   | 'other_expense'
+  /** Owner takes money out of the business (decision D-8). */
+  | 'owner_drawing'
+  /** Offsetting entries for a mistaken manual entry (DB_Admin only). Each reverses exactly one manual type, in the opposite direction. */
+  | 'additional_capital_reversal'
+  | 'other_income_reversal'
+  | 'other_expense_reversal'
+  | 'owner_drawing_reversal'
 
 export type CapitalTransactionDirection = 'in' | 'out'
 export type CapitalTransactionReferenceType = 'loan' | 'collection' | 'expense' | 'manual'

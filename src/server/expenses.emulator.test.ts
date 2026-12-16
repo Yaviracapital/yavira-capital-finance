@@ -112,7 +112,7 @@ describe('manual ledger entries and the reserve', () => {
     await entry('other_expense', '200.00')
     expect(await cash()).toBe('501000.00')
     expect((await failure(cmd(staff, 'recordManualLedgerEntry', { requestId: rid(), kind: 'owner_capital', date: '2027-02-01', amount: '1.00', description: 'sneaky' }))).status).toBe(403)
-    expect((await failure(cmd(manager, 'recordManualLedgerEntry', { requestId: rid(), kind: 'owner_drawing', date: '2027-02-01', amount: '1.00', description: 'drawing' }))).message).toMatch(/Choose owner capital/)
+    expect((await failure(cmd(manager, 'recordManualLedgerEntry', { requestId: rid(), kind: 'gift', date: '2027-02-01', amount: '1.00', description: 'not a real kind' }))).message).toMatch(/Choose owner capital/)
     expect((await failure(cmd(manager, 'recordManualLedgerEntry', { requestId: rid(), kind: 'owner_capital', date: '2027-02-01', amount: '1.00', description: '' }))).message).toMatch(/description is required/)
   })
   it('a manual entry is idempotent per requestId', async () => {
@@ -131,6 +131,72 @@ describe('manual ledger entries and the reserve', () => {
     expect(computeLiquidity(await cash(), '20000.00')).toEqual({ availableForLending: '30000.00', isWarning: false })
     expect((await failure(cmd(staff, 'setMinimumReserve', { minimumReserve: '1.00' }))).status).toBe(403)
     expect(await all('capital_pools')).toHaveLength(1)
+  })
+})
+
+describe('owner drawings and reversal of manual entries (D-8)', () => {
+  const entry = (uid: string, kind: string, amount: string, over: Record<string, unknown> = {}) =>
+    cmd<CapitalTransactionRow>(uid, 'recordManualLedgerEntry', { requestId: rid(), kind, date: '2027-02-01', amount, description: 'test entry', ...over })
+
+  it('records an owner drawing as cash out', async () => {
+    await entry(manager, 'owner_capital', '500000.00')
+    const d = await entry(manager, 'owner_drawing', '120000.00')
+    expect(d).toMatchObject({ type: 'owner_drawing', direction: 'out' })
+    expect(await cash()).toBe('380000.00')
+    expect((await failure(entry(staff, 'owner_drawing', '1.00'))).status).toBe(403)
+  })
+  it('refuses a drawing that would take Business Cash below the minimum reserve, and writes nothing (D-10 default)', async () => {
+    await entry(manager, 'owner_capital', '100000.00')
+    await cmd(manager, 'setMinimumReserve', { minimumReserve: '40000.00' })
+    const err = await failure(entry(manager, 'owner_drawing', '60000.01'))
+    expect(err.status).toBe(409)
+    expect(err.message).toMatch(/below the minimum reserve/)
+    expect((await ledger()).filter((t) => t.type === 'owner_drawing')).toHaveLength(0)
+    await entry(manager, 'owner_drawing', '60000.00') // exactly down to the reserve is allowed
+    expect(await cash()).toBe('40000.00')
+  })
+  it('two simultaneous drawings that each fit alone but not together: exactly one succeeds', async () => {
+    await entry(manager, 'owner_capital', '100000.00')
+    const results = await Promise.allSettled([entry(manager, 'owner_drawing', '70000.00'), entry(manager, 'owner_drawing', '70000.00')])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    expect(await cash()).toBe('30000.00')
+  })
+  it('DB_Admin reverses a mistaken entry with a reason; the pair nets to zero; replay is a no-op; others are refused', async () => {
+    const capital = await entry(manager, 'owner_capital', '250000.00')
+    const income = await entry(manager, 'other_income', '900.00')
+    const expense = await entry(manager, 'other_expense', '300.00')
+    await entry(manager, 'owner_capital', '1000.00') // untouched
+    expect(await cash()).toBe('251600.00')
+    expect((await failure(cmd(manager, 'reverseManualLedgerEntry', { entryId: capital.id, reason: 'typo' }))).status).toBe(403)
+    expect((await failure(cmd(admin, 'reverseManualLedgerEntry', { entryId: capital.id, reason: '' }))).message).toMatch(/reason/)
+    const rev = await cmd<CapitalTransactionRow>(admin, 'reverseManualLedgerEntry', { entryId: capital.id, reason: 'entered twice' })
+    expect(rev).toMatchObject({ type: 'additional_capital_reversal', direction: 'out', amount: '250000.00', date: capital.date })
+    expect(rev.description).toBe('Reversal: entered twice')
+    await cmd(admin, 'reverseManualLedgerEntry', { entryId: capital.id, reason: 'entered twice' }) // replay
+    await cmd(admin, 'reverseManualLedgerEntry', { entryId: income.id, reason: 'wrong month' })
+    await cmd(admin, 'reverseManualLedgerEntry', { entryId: expense.id, reason: 'wrong month' })
+    expect((await ledger()).filter((t) => t.type.endsWith('_reversal'))).toHaveLength(3)
+    expect(await cash()).toBe('1000.00')
+    expect((await failure(cmd(admin, 'reverseManualLedgerEntry', { entryId: rev.id, reason: 'undo the undo' }))).status).toBe(409) // a reversal is not reversible
+    expect((await failure(cmd(admin, 'reverseManualLedgerEntry', { entryId: 'nope', reason: 'x1x' }))).status).toBe(404)
+  })
+  it('loan, payment and expense postings cannot be reversed through this command', async () => {
+    const c = await category()
+    const e = await cmd<ExpenseRow>(staff, 'createExpense', expenseInput(c.id))
+    const posting = (await ledger()).find((t) => t.reference_id === e.id)!
+    expect((await failure(cmd(admin, 'reverseManualLedgerEntry', { entryId: posting.id, reason: 'try it' }))).status).toBe(409)
+    expect(await cash()).toBe('-5000.00')
+  })
+  it('the Daily Ledger closing still equals Business Cash with drawings and reversals mixed in', async () => {
+    const cap = await entry(manager, 'owner_capital', '700000.00', { date: '2027-01-05' })
+    const draw = await entry(manager, 'owner_drawing', '90000.50', { date: '2027-01-20' })
+    await entry(manager, 'other_income', '55.25', { date: '2027-02-01' })
+    await cmd(admin, 'reverseManualLedgerEntry', { entryId: draw.id, reason: 'drawn from wrong account' })
+    await entry(manager, 'owner_drawing', '10000.00', { date: '2027-02-02' })
+    await cmd(admin, 'reverseManualLedgerEntry', { entryId: cap.id, reason: 'duplicate' })
+    const rows = computeDailyCapitalLedger(await ledger(), 'pool_default')
+    expect(rows[rows.length - 1].closing).toBe(await cash())
+    rows.forEach((r, i) => { if (i > 0) expect(r.opening).toBe(rows[i - 1].closing) })
   })
 })
 

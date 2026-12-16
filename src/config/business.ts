@@ -19,6 +19,11 @@ export const BUSINESS = {
   limits: { minLoanAmount: null as string | null, maxLoanAmount: null as string | null, maxInstallments: 300 },
   /** D-4 (OPEN value): the minimum cash reserve is a setting the owner supplies before go-live. */
   defaultMinimumReserve: '0.00',
+  /**
+   * D-10 (OPEN, safe default): may the owner draw money that would take Business Cash below the minimum reserve?
+   * false = such a drawing is refused (the same rule IM applies to partner withdrawals). Change only by an explicit decision.
+   */
+  drawingsMayBreachReserve: false,
   /** Prefixes for human-readable codes: PREFIX-000001 (decision A-4: format kept, letters configurable). */
   codePrefixes: { customer: 'CUST', loan: 'LOAN', receipt: 'RCPT', pool: 'POOL' },
   /** G-1: India-only. */
