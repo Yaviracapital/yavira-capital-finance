@@ -91,3 +91,16 @@ export async function idTokenFor(username: string): Promise<string> {
   const cred = await signInWithEmailAndPassword(auth, usernameToEmail(username), TEST_PASSWORD)
   return cred.user.getIdToken()
 }
+
+/** Signs in with an arbitrary password (client SDK, Auth emulator). Resolves to the uid or rejects with the Firebase error. */
+export async function signInWith(username: string, password: string): Promise<string> {
+  const app = initializeApp({ apiKey: 'test', projectId: PROJECT_ID, authDomain: `${PROJECT_ID}.firebaseapp.com` }, `signin-${counter++}-${getApps().length}`)
+  clientApps.push(app)
+  const auth = getAuth(app)
+  connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true })
+  return (await signInWithEmailAndPassword(auth, usernameToEmail(username), password)).user.uid
+}
+
+export function adminAuthForTests() {
+  return getAdminAuth(adminApp())
+}

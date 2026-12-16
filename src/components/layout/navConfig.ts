@@ -7,7 +7,7 @@ export interface NavItem {
   module?: Module
 }
 
-// Reports, users, settings and the audit log arrive in the next Phase 2 slices.
+// Reports, settings and the audit log arrive in the next Phase 2 slices.
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard' },
   { to: '/customers', label: 'Customers', module: 'customers' },
@@ -15,4 +15,5 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/collections', label: 'Collections', module: 'collections' },
   { to: '/expenses', label: 'Expenses', module: 'expenses' },
   { to: '/cash-ledger', label: 'Cash ledger', module: 'capitalLedger' },
+  { to: '/users', label: 'Users', module: 'users' },
 ]

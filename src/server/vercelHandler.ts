@@ -12,7 +12,8 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     const { db, auth } = getAdmin()
     const out = await handleCommandRequest(
       { method: req.method, headers: req.headers, body: req.body },
-      { ctx: { db, now: () => new Date() }, verifyToken: async (t) => (await auth.verifyIdToken(t)).uid, log: (m, e) => console.error(m, e) },
+      { ctx: { db, auth, now: () => new Date() }, // checkRevoked=true: a password reset, disable or delete ends the user's sessions immediately, not after the token's hour is up
+      verifyToken: async (t) => (await auth.verifyIdToken(t, true)).uid, log: (m, e) => console.error(m, e) },
     )
     res.status(out.status).json(out.json)
   } catch (e) {

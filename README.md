@@ -12,10 +12,10 @@ IM Enterprises Finance reference (see `docs/PORTING_NOTES.md`).
 Done (tested): server command layer (customers, loans, collections, reversals, deletions, expenses, categories, manual cash entries, minimum reserve)
 with audit log, ledger, receipt numbers and counters written in one transaction; read-only Firestore rules (browsers cannot write business data);
 screens for customers, loans (schedule preview/edit/confirm), payments, receipts, collections-by-day, expenses, the cash ledger (Business Cash, low-cash
-warning, Daily Ledger, owner-capital and other manual entries) and the dashboard; a real-browser smoke test (24 checks) of the main flow.
+warning, Daily Ledger, owner-capital and other manual entries) and the dashboard; a real-browser smoke test (29 checks) of the main flow.
 Proven by test: the Daily Ledger's closing balance always equals Business Cash after any mix of loans, payments, reversals, expense edits/deletes and manual entries.
-Still to build: reports and exports, user management screens (create-user command), audit-log screen, schedule correction after a loan is active,
-penalties, WhatsApp share buttons. Owner drawings and DB_Admin reversal of manual cash entries are built (D-8). Open: D-10 (may a drawing breach the minimum reserve? currently refused).
+User management is built (create with a one-time code, edit, disable, reset password, delete, last-admin protection).
+Still to build: reports and exports, audit-log screen, schedule correction after a loan is active, penalties, WhatsApp share buttons for payments and due lists. Owner drawings and DB_Admin reversal of manual cash entries are built (D-8). Open: D-10 (may a drawing breach the minimum reserve? currently refused).
 
 ## Architecture in one paragraph
 Browsers **read** Firestore directly (role-based rules) and **write only through** `POST /api/command` (`src/server/*`, bundled to `api/command.js`).

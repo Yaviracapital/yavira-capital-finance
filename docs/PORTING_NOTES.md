@@ -48,6 +48,15 @@ drops out of the Daily Ledger (IM had no such check). Pinned by the "closing equ
 * Vercel security headers; CI workflow (typecheck, tests, build, emulator job).
 * `package.json`: `npm test` = pure tests (no Java needed); emulator tests are `*.emulator.test.ts` via `npm run test:emulators`.
 
+## User management — improvements over IM (server commands in `src/server/users.ts`)
+* Setup codes are 10 unambiguous characters (IM: 6 digits), generated on the server, shown once, never stored, never in the audit log.
+* The last active DB_Admin can never be demoted, disabled or deleted; the check is transactional, so two admins acting on each other at the same instant cannot leave zero admins (tested).
+* Nobody can change their own role/status or delete themselves.
+* A Login ID that belonged to a deleted user is never reused (IM re-adopted it, which merged two people's audit history). An Auth account with no profile at all (an interrupted creation) is finished, not left stuck.
+* Reset, disable and delete end the user's sessions immediately: the API checks token revocation. After choosing a password the user is signed out and signs in again (so the same rule never locks out a brand-new user).
+* One normalisation of Login IDs everywhere (IM's create and update-credentials disagreed on case handling).
+* Not built (not needed yet): changing a Login ID.
+
 ## Not ported (by decision) — do not re-add without a new decision
 Partners, partner portal, partner capital transactions, interest rate configs/policies/settlements, legacy investor ledger, broker commission,
 loan consolidation (+ conversion/relabel scripts), Renumber Codes, one-off backfill/cleanup/repair tools, local (localStorage) mode, `settings` scaffolding (to be built properly), `supabase/`.

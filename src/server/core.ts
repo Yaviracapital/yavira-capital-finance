@@ -1,6 +1,7 @@
 // Shared building blocks for server commands. Commands run with the Firebase Admin SDK (which bypasses
 // firestore.rules), so EVERY command must (1) resolve the actor's role from Firestore, (2) check it, (3) validate
 // all input itself, and (4) write the audit entry in the same transaction as the change. Nothing here trusts the client.
+import type { Auth } from 'firebase-admin/auth'
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import type { UserRole, ProfileRow, AuditAction } from '../types/database.types'
 import { BUSINESS } from '../config/business'
@@ -15,6 +16,8 @@ export class CommandError extends Error {
 
 export interface ServerContext {
   db: Firestore
+  /** Firebase Admin Auth: needed only by the user-management commands. */
+  auth?: Auth
   /** Injectable clock so tests are deterministic. */
   now: () => Date
 }
@@ -32,6 +35,11 @@ export async function resolveActor(ctx: ServerContext, uid: string): Promise<Act
     throw new CommandError('Not authorized: no active account for this action.', 403)
   }
   return { uid, role: profile.role, fullName: profile.full_name }
+}
+
+export function adminAuth(ctx: ServerContext): Auth {
+  if (!ctx.auth) throw new CommandError('The authentication service is not available.', 500)
+  return ctx.auth
 }
 
 export function requireRole(actor: Actor, allowed: readonly UserRole[]): void {

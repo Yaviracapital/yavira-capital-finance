@@ -89,6 +89,10 @@ async function resolveActor(ctx, uid) {
   }
   return { uid, role: profile.role, fullName: profile.full_name };
 }
+function adminAuth(ctx) {
+  if (!ctx.auth) throw new CommandError("The authentication service is not available.", 500);
+  return ctx.auth;
+}
 function requireRole(actor, allowed) {
   if (!allowed.includes(actor.role)) throw new CommandError("Not authorized: your role does not permit this action.", 403);
 }
@@ -1144,6 +1148,194 @@ async function seedDefaultExpenseCategories(ctx, actor, _rawInput) {
   });
 }
 
+// src/server/users.ts
+import { randomInt } from "node:crypto";
+
+// src/config/brand.ts
+var BRAND = {
+  /** True until the owner supplies the final name/logo/colours (decision A-1). The shell shows a banner while true. */
+  placeholder: true,
+  /** Business name as printed on receipts, reports and messages. */
+  name: "Yavira Capital",
+  /** Full product name used in page titles and message headers. */
+  appName: "Yavira Capital Finance",
+  /** Very short form for tight UI (mobile bars, file names). */
+  shortName: "Yavira",
+  logoPath: "/logo.svg",
+  colors: { primary: "#0f3d5e", accent: "#c8962e" },
+  /**
+   * Firebase Auth needs an email per user; logins are mapped to `<login>@<this domain>`. The domain
+   * is never mailed. Changing it after users exist would orphan every account, so fix it BEFORE go-live.
+   */
+  loginEmailDomain: "login.yavira-capital-finance.internal",
+  /** Prefix for every localStorage / sessionStorage key this app writes. */
+  storagePrefix: "yavira-finance"
+};
+
+// src/lib/usernameEmail.ts
+function usernameToEmail(username) {
+  const normalized = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_");
+  return `${normalized}@${BRAND.loginEmailDomain}`;
+}
+
+// src/server/users.ts
+var CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function generateSetupCode(length = 10) {
+  let out = "";
+  for (let i = 0; i < length; i++) out += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return out;
+}
+var LOGIN_ID = /^[A-Za-z0-9._-]{3,30}$/;
+var isRole = (v) => BUSINESS.roles.includes(v);
+var stripId2 = (p) => {
+  const copy = { ...p };
+  delete copy.id;
+  return copy;
+};
+var isNotFound = (e) => e?.code === "auth/user-not-found";
+function profileFields(input) {
+  const phone = str(input, "phone", { max: 20 });
+  if (phone && !/^\d{10}$/.test(phone)) throw new CommandError("Phone must be exactly 10 digits.");
+  return { full_name: reqStr(input, "fullName", 80), phone };
+}
+async function loadTargetAndOtherAdmins(tx, ctx, uid) {
+  const guard = await reserveCounter(tx, ctx.db, "admin_guard");
+  const [snap, admins] = await Promise.all([tx.get(ctx.db.collection("profiles").doc(uid)), tx.get(ctx.db.collection("profiles").where("role", "==", "DB_Admin").where("active", "==", true))]);
+  const target = snap.exists ? { id: uid, ...snap.data() } : void 0;
+  if (!target || target.deleted_at) throw new CommandError("User not found.", 404);
+  return { target, otherAdmins: admins.docs.filter((d) => d.id !== uid && !d.data().deleted_at).length, commitGuard: guard.commit };
+}
+async function loadTarget(ctx, uid) {
+  const snap = await ctx.db.collection("profiles").doc(uid).get();
+  const row = snap.exists ? { id: uid, ...snap.data() } : void 0;
+  if (!row || row.deleted_at) throw new CommandError("User not found.", 404);
+  return row;
+}
+async function createUser(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const roleText = reqStr(input, "role");
+  if (!isRole(roleText)) throw new CommandError("Role must be DB_Admin, Manager or Staff.");
+  if (actor.role === "Manager" && roleText !== "Staff") throw new CommandError("Managers can only create Staff accounts.", 403);
+  const username = reqStr(input, "username", 30);
+  if (!LOGIN_ID.test(username)) throw new CommandError("Login ID must be 3-30 letters, digits, dots, dashes or underscores.");
+  const fields = profileFields(input);
+  const derivedUid = `usr_${requestId(input)}`;
+  const auth = adminAuth(ctx);
+  const email = usernameToEmail(username);
+  const done = await ctx.db.collection("profiles").doc(derivedUid).get();
+  if (done.exists) return { profile: { id: derivedUid, ...done.data() }, setupCode: null };
+  let existing = null;
+  try {
+    existing = await auth.getUserByEmail(email);
+  } catch (e) {
+    if (!isNotFound(e)) throw e;
+  }
+  if (existing) {
+    const theirs = await ctx.db.collection("profiles").doc(existing.uid).get();
+    if (theirs.exists) {
+      const deleted = Boolean(theirs.data()?.deleted_at);
+      throw new CommandError(deleted ? "This Login ID belonged to a deleted user and cannot be reused. Choose another." : "Login ID already exists. Please choose another Login ID.", 409);
+    }
+  }
+  const setupCode = generateSetupCode();
+  const uid = existing?.uid ?? derivedUid;
+  let createdAuth = false;
+  if (existing) await auth.updateUser(uid, { password: setupCode, displayName: fields.full_name, disabled: false });
+  else {
+    await auth.createUser({ uid, email, password: setupCode, displayName: fields.full_name });
+    createdAuth = true;
+  }
+  const now = ctx.now().toISOString();
+  const profile = {
+    id: uid,
+    username,
+    role: roleText,
+    active: true,
+    last_login_at: null,
+    created_at: now,
+    updated_at: now,
+    created_by: actor.uid,
+    deleted_at: null,
+    deleted_by: null,
+    must_change_password: true,
+    ...fields
+  };
+  try {
+    await ctx.db.runTransaction(async (tx) => {
+      tx.set(ctx.db.collection("profiles").doc(uid), stripId2(profile));
+      writeAudit(tx, ctx, `aud_user_${uid}`, actor, "create", "profiles", uid, null, profile);
+    });
+  } catch (e) {
+    if (createdAuth) await auth.deleteUser(uid).catch(() => void 0);
+    throw e;
+  }
+  return { profile, setupCode };
+}
+async function updateUser(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const uid = reqStr(input, "userId", 128);
+  const fields = profileFields(input);
+  const roleText = reqStr(input, "role");
+  if (!isRole(roleText)) throw new CommandError("Role must be DB_Admin, Manager or Staff.");
+  const active = input.active === true;
+  let statusChanged = false;
+  const after = await ctx.db.runTransaction(async (tx) => {
+    const { target: before, otherAdmins, commitGuard } = await loadTargetAndOtherAdmins(tx, ctx, uid);
+    const roleChanged = before.role !== roleText;
+    statusChanged = before.active !== active;
+    if (uid === actor.uid && (roleChanged || statusChanged)) throw new CommandError("You cannot change your own role or disable your own account.", 409);
+    if (before.role === "DB_Admin" && before.active && (roleChanged || !active) && otherAdmins === 0) throw new CommandError("This is the last active DB_Admin. Make another DB_Admin first.", 409);
+    const updated = { ...before, ...fields, role: roleText, active, updated_at: ctx.now().toISOString() };
+    commitGuard();
+    tx.set(ctx.db.collection("profiles").doc(uid), stripId2(updated));
+    writeAudit(tx, ctx, `aud_upd_user_${uid}_${ctx.now().getTime()}`, actor, "update", "profiles", uid, before, updated);
+    return updated;
+  });
+  if (statusChanged) {
+    const auth = adminAuth(ctx);
+    await auth.updateUser(uid, { disabled: !active });
+    if (!active) await auth.revokeRefreshTokens(uid);
+  }
+  return after;
+}
+async function resetUserPassword(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const uid = reqStr(asObject(rawInput), "userId", 128);
+  if (uid === actor.uid) throw new CommandError('Use "Change password" for your own account.', 409);
+  const before = await loadTarget(ctx, uid);
+  const auth = adminAuth(ctx);
+  const setupCode = generateSetupCode();
+  await auth.updateUser(uid, { password: setupCode });
+  await auth.revokeRefreshTokens(uid);
+  const now = ctx.now().toISOString();
+  await ctx.db.runTransaction(async (tx) => {
+    tx.update(ctx.db.collection("profiles").doc(uid), { must_change_password: true, updated_at: now });
+    writeAudit(tx, ctx, `aud_pwreset_${uid}_${ctx.now().getTime()}`, actor, "update", "profiles", uid, { must_change_password: before.must_change_password }, { must_change_password: true, password_reset: true });
+  });
+  return { setupCode };
+}
+async function deleteUser(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const uid = reqStr(asObject(rawInput), "userId", 128);
+  if (uid === actor.uid) throw new CommandError("You cannot delete your own account.", 409);
+  const now = ctx.now().toISOString();
+  await ctx.db.runTransaction(async (tx) => {
+    const { target: before, otherAdmins, commitGuard } = await loadTargetAndOtherAdmins(tx, ctx, uid);
+    if (before.role === "DB_Admin" && before.active && otherAdmins === 0) throw new CommandError("This is the last active DB_Admin and cannot be deleted.", 409);
+    commitGuard();
+    tx.update(ctx.db.collection("profiles").doc(uid), { active: false, deleted_at: now, deleted_by: actor.uid, updated_at: now });
+    writeAudit(tx, ctx, `aud_del_user_${uid}`, actor, "delete", "profiles", uid, before, null);
+  });
+  const auth = adminAuth(ctx);
+  await auth.updateUser(uid, { disabled: true }).catch((e) => {
+    if (!isNotFound(e)) throw e;
+  });
+  await auth.revokeRefreshTokens(uid).catch(() => void 0);
+  return { deleted: true };
+}
+
 // src/server/ledger.ts
 import Decimal4 from "decimal.js";
 var MANUAL_KINDS = {
@@ -1261,7 +1453,11 @@ var COMMANDS = {
   seedDefaultExpenseCategories,
   recordManualLedgerEntry,
   reverseManualLedgerEntry,
-  setMinimumReserve
+  setMinimumReserve,
+  createUser,
+  updateUser,
+  resetUserPassword,
+  deleteUser
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;
@@ -1301,7 +1497,12 @@ async function handler(req, res) {
     const { db, auth } = getAdmin();
     const out = await handleCommandRequest(
       { method: req.method, headers: req.headers, body: req.body },
-      { ctx: { db, now: () => /* @__PURE__ */ new Date() }, verifyToken: async (t) => (await auth.verifyIdToken(t)).uid, log: (m, e) => console.error(m, e) }
+      {
+        ctx: { db, auth, now: () => /* @__PURE__ */ new Date() },
+        // checkRevoked=true: a password reset, disable or delete ends the user's sessions immediately, not after the token's hour is up
+        verifyToken: async (t) => (await auth.verifyIdToken(t, true)).uid,
+        log: (m, e) => console.error(m, e)
+      }
     );
     res.status(out.status).json(out.json);
   } catch (e) {

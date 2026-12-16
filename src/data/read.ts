@@ -2,7 +2,7 @@
 // Single-field filters only, so no composite indexes are needed; sorting is done in memory.
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { getDb } from '../lib/firebaseClient'
-import type { CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
+import type { ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
 
 const live = <T extends { deleted_at?: string | null }>(rows: T[]) => rows.filter((r) => !r.deleted_at)
 const withId = <T>(d: { id: string; data: () => unknown }) => ({ id: d.id, ...(d.data() as object) }) as T
@@ -107,4 +107,15 @@ export async function listInstallmentsForLoans(loanIds: string[]): Promise<LoanI
     out.push(...snap.docs.map((d) => withId<LoanInstallmentRow>(d)))
   }
   return out
+}
+
+export async function listUsers(): Promise<ProfileRow[]> {
+  const snap = await getDocs(collection(getDb(), 'profiles'))
+  return live(snap.docs.map((d) => withId<ProfileRow>(d))).sort((a, b) => a.full_name.localeCompare(b.full_name))
+}
+
+export async function getUser(id: string): Promise<ProfileRow | undefined> {
+  const snap = await getDoc(doc(getDb(), 'profiles', id))
+  const row = snap.exists() ? withId<ProfileRow>(snap) : undefined
+  return row && !row.deleted_at ? row : undefined
 }

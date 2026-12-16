@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { changeOwnPassword, validateNewPassword } from '../../services/authService'
 
 export function ChangePasswordPage() {
-  const { currentUser, refresh, logout } = useAuth()
+  const { currentUser, logout } = useAuth()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -20,7 +20,9 @@ export function ChangePasswordPage() {
     setBusy(true)
     try {
       await changeOwnPassword(currentUser.id, password)
-      await refresh()
+      // A password change ends the old session (Firebase revokes it), so sign in again with the new password: deterministic and secure.
+      sessionStorage.setItem(`${BRAND.storagePrefix}:notice`, 'Password saved. Please sign in with your new password.')
+      await logout()
     } catch (err) {
       const code = (err as { code?: string }).code
       setError(code === 'auth/requires-recent-login' ? 'For security, sign out and sign in again with your Setup Code, then retry.' : 'Could not change the password. Try again.')
