@@ -9,7 +9,7 @@ import { formatDateTimeDMY } from '../../utils/date'
 
 const MAX_ROWS = 500
 const MODULES: [string, string][] = [
-  ['', 'All areas'], ['customers', 'Customers'], ['loans', 'Loans'], ['collections', 'Payments'], ['expenses', 'Expenses'], ['expense_categories', 'Expense categories'],
+  ['', 'All areas'], ['customers', 'Customers'], ['loans', 'Loans'], ['collections', 'Payments'], ['expenses', 'Expenses'], ['loan_installments', 'Penalties'], ['expense_categories', 'Expense categories'],
   ['capital_transactions', 'Cash ledger entries'], ['capital_pools', 'Cash reserve'], ['profiles', 'Users'],
 ]
 

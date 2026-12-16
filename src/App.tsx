@@ -10,6 +10,8 @@ import { CustomerDetailPage } from './pages/customers/CustomerDetailPage'
 import { LoansListPage } from './pages/loans/LoansListPage'
 import { LoanFormPage } from './pages/loans/LoanFormPage'
 import { LoanDetailPage } from './pages/loans/LoanDetailPage'
+import { SettingsPage } from './pages/settings/SettingsPage'
+import { CorrectSchedulePage } from './pages/loans/CorrectSchedulePage'
 import { CollectionsPage } from './pages/collections/CollectionsPage'
 import { ReceiptPage } from './pages/receipts/ReceiptPage'
 import { ExpensesPage } from './pages/expenses/ExpensesPage'
@@ -45,6 +47,7 @@ export default function App() {
             <Route path="/customers/:id" element={<RequireRole module="customers"><CustomerDetailPage /></RequireRole>} />
             <Route path="/loans" element={<RequireRole module="loans"><LoansListPage /></RequireRole>} />
             <Route path="/loans/new" element={<RequireRole module="loans" action="create"><LoanFormPage /></RequireRole>} />
+            <Route path="/loans/:id/correct-schedule" element={<RequireRole module="loans" action="update"><CorrectSchedulePage /></RequireRole>} />
             <Route path="/loans/:id" element={<RequireRole module="loans"><LoanDetailPage /></RequireRole>} />
             <Route path="/collections" element={<RequireRole module="collections"><CollectionsPage /></RequireRole>} />
             <Route path="/expenses" element={<RequireRole module="expenses"><ExpensesPage /></RequireRole>} />
@@ -62,6 +65,7 @@ export default function App() {
             <Route path="/reports/customers" element={<RequireRole module="reports"><CustomersReportPage /></RequireRole>} />
             <Route path="/reports/expenses" element={<RequireRole module="reports"><ExpensesReportPage /></RequireRole>} />
             <Route path="/audit-logs" element={<RequireRole module="auditLogs"><AuditLogPage /></RequireRole>} />
+            <Route path="/settings" element={<RequireRole module="settings"><SettingsPage /></RequireRole>} />
             <Route path="/cash-ledger" element={<RequireRole module="capitalLedger"><CashLedgerPage /></RequireRole>} />
             <Route path="/receipts/:collectionId" element={<RequireRole module="receipts"><ReceiptPage /></RequireRole>} />
             <Route path="*" element={<NotFoundPage />} />

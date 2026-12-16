@@ -1,6 +1,7 @@
 // Shared building blocks for server commands. Commands run with the Firebase Admin SDK (which bypasses
 // firestore.rules), so EVERY command must (1) resolve the actor's role from Firestore, (2) check it, (3) validate
 // all input itself, and (4) write the audit entry in the same transaction as the change. Nothing here trusts the client.
+import { randomBytes } from 'node:crypto'
 import type { Auth } from 'firebase-admin/auth'
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import type { UserRole, ProfileRow, AuditAction } from '../types/database.types'
@@ -108,6 +109,15 @@ export async function reserveCounter(tx: Transaction, db: Firestore, name: strin
   return { value, commit: () => tx.set(ref, { value }) }
 }
 
+/**
+ * An audit id for an event that can legitimately happen more than once on the same record (an edit, a reset...): prefix + clock + random
+ * suffix, so two events can never share an id. Events that must happen once use a deterministic id instead (see the callers).
+ */
+export function auditId(ctx: ServerContext, prefix: string): string {
+  return `${prefix}_${ctx.now().getTime()}_${randomBytes(4).toString('hex')}`
+}
+
+/** Appends an audit entry. `create`, never `set`: the server can never overwrite an existing entry, so history cannot be rewritten. */
 export function writeAudit(
   tx: Transaction,
   ctx: ServerContext,
@@ -119,7 +129,7 @@ export function writeAudit(
   oldData: unknown,
   newData: unknown,
 ): void {
-  tx.set(ctx.db.collection('audit_logs').doc(id), {
+  tx.create(ctx.db.collection('audit_logs').doc(id), {
     user_id: actor.uid,
     action,
     module,

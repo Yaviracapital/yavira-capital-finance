@@ -272,3 +272,33 @@ describe('reverseCollection / delete', () => {
     expect((await cmd<{ deleted: boolean }>(admin, 'deleteCustomer', { customerId: c.id })).deleted).toBe(true)
   })
 })
+
+describe('setInstallmentPenalty (decision B-5: manual, information only)', () => {
+  const setPenalty = (uid: string, installmentId: string, penaltyAmount: string) => cmd<LoanInstallmentRow>(uid, 'setInstallmentPenalty', { installmentId, penaltyAmount })
+  it('Manager sets and clears a penalty; it never changes what is owed, what was paid, or the ledger', async () => {
+    const { loan, installments } = await newLoan()
+    const ledgerBefore = (await all<CapitalTransactionRow>('capital_transactions')).length
+    const set = await setPenalty(manager, installments[0].id, '500')
+    expect(set).toMatchObject({ penalty_amount: '500.00', remaining_amount: '40000.00', amount_paid: '0.00', status: 'unpaid' })
+    expect((await all<LoanRow>('loans')).find((l) => l.id === loan.id)?.status).toBe('active')
+    expect((await all<CapitalTransactionRow>('capital_transactions')).length).toBe(ledgerBefore)
+    // paying the installment in full still clears it, regardless of the penalty
+    await cmd(staff, 'recordCollection', { requestId: rid(), loanId: loan.id, installmentId: installments[0].id, paymentAmount: '40000', paymentMode: 'cash' })
+    expect((await all<LoanInstallmentRow>('loan_installments', ['loan_id', loan.id])).find((i) => i.id === installments[0].id)).toMatchObject({ status: 'paid', penalty_amount: '500.00' })
+    expect((await setPenalty(admin, installments[0].id, '0')).penalty_amount).toBe('0.00')
+  })
+  it('Staff cannot set a penalty; bad input and unknown installments are refused', async () => {
+    const { installments } = await newLoan()
+    expect((await failure(setPenalty(staff, installments[0].id, '100'))).status).toBe(403)
+    expect((await failure(setPenalty(manager, installments[0].id, '-5'))).message).toMatch(/amount/)
+    expect((await failure(setPenalty(manager, installments[0].id, '1.234'))).message).toMatch(/2 decimals/)
+    expect((await failure(setPenalty(manager, 'nope', '5'))).status).toBe(404)
+  })
+  it('re-saving the same figure writes no new audit entry', async () => {
+    const { installments } = await newLoan()
+    await setPenalty(manager, installments[0].id, '100')
+    const count = (await all('audit_logs')).length
+    await setPenalty(manager, installments[0].id, '100.00')
+    expect((await all('audit_logs')).length).toBe(count)
+  })
+})

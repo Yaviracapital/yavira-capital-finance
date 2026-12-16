@@ -7,9 +7,20 @@ import { callCommand, newRequestId } from '../../lib/commandApi'
 import { todayInBusinessZone } from '../../domain/businessDate'
 import { buildCollectionSplits } from '../../domain/collectionSplits'
 import { computeBusinessCash, computeDailyCapitalLedger, computeLiquidity, hideNettedDeletedPayments } from '../../engine/capitalEngine'
+import { moneyCell, ReportTable, type ReportColumn } from '../../components/ReportTable'
+import type { DailyCapitalLedgerRow } from '../../engine/capitalEngine'
 import { cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader } from '../../components/ui'
 import type { CapitalTransactionRow } from '../../types/database.types'
 import { formatDateDMY } from '../../utils/date'
+
+const money = (pick: (r: DailyCapitalLedgerRow) => string, header: string): ReportColumn<DailyCapitalLedgerRow> => ({ header, align: 'right', render: (r) => <Money value={pick(r)} />, exportValue: (r) => moneyCell(pick(r)) })
+const ledgerColumns: ReportColumn<DailyCapitalLedgerRow>[] = [
+  { header: 'Date', render: (r) => formatDateDMY(r.date), exportValue: (r) => formatDateDMY(r.date) },
+  money((r) => r.opening, 'Opening'), money((r) => r.additionalCapital, 'Owner capital'), money((r) => r.ownerDrawing, 'Owner drawings'), money((r) => r.loanDisbursement, 'Loans given'),
+  money((r) => r.principalCollected, 'Principal received'), money((r) => r.interestCollected, 'Interest received'), money((r) => r.businessExpense, 'Expenses'),
+  money((r) => r.otherIncome, 'Other income'), money((r) => r.otherExpense, 'Other expense'),
+  { header: 'Closing', align: 'right', render: (r) => <strong><Money value={r.closing} /></strong>, exportValue: (r) => moneyCell(r.closing) },
+]
 
 const KINDS = [
   { value: 'owner_capital', label: 'Owner capital put in' },
@@ -62,20 +73,7 @@ export function CashLedgerPage() {
             <div className="field"><label htmlFor="from">From</label><input id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
             <div className="field"><label htmlFor="to">To</label><input id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
           </div>
-          <div className="table-scroll">
-            <table className="table">
-              <thead><tr><th>Date</th><th>Opening</th><th>Owner capital</th><th>Owner drawings</th><th>Loans given</th><th>Principal received</th><th>Interest received</th><th>Expenses</th><th>Other income</th><th>Other expense</th><th>Closing</th></tr></thead>
-              <tbody>
-                {view.rows.map((r) => (
-                  <tr key={r.date}>
-                    <td>{formatDateDMY(r.date)}</td><td><Money value={r.opening} /></td><td><Money value={r.additionalCapital} /></td><td><Money value={r.ownerDrawing} /></td><td><Money value={r.loanDisbursement} /></td><td><Money value={r.principalCollected} /></td>
-                    <td><Money value={r.interestCollected} /></td><td><Money value={r.businessExpense} /></td><td><Money value={r.otherIncome} /></td><td><Money value={r.otherExpense} /></td><td><strong><Money value={r.closing} /></strong></td>
-                  </tr>
-                ))}
-                {view.rows.length === 0 && <tr><td colSpan={11} className="muted">No cash movements in this period.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+          <ReportTable title={`Cash ledger ${from} to ${to}`} columns={ledgerColumns} rows={view.rows} rowKey={(r) => r.date} emptyText="No cash movements in this period." />
         </>
       )}
     </div>

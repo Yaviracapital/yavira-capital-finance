@@ -47,6 +47,9 @@ describe('every state-changing command writes an audit entry', () => {
     const { loan, installments } = await run<{ loan: { id: string }; installments: { id: string }[] }>('createLoan', 'loans', { requestId: rid(), customerId: customer.id, loanAmount: '30000.00', interestAmount: '6000.00', numberOfInstallments: 3, repaymentFrequency: 'monthly', startDate: '2027-02-28', loanIssueDate: '2027-02-01' })
     const paid = await run<{ collection: { id: string } }>('recordCollection', 'collections', { requestId: rid(), loanId: loan.id, installmentId: installments[0].id, paymentAmount: '1000.00', paymentMode: 'cash' })
     await run('reverseCollection', 'collections', { collectionId: paid.collection.id })
+    await run('setInstallmentPenalty', 'loan_installments', { installmentId: installments[1].id, penaltyAmount: '250' })
+    await run('setInstallmentPenalty', 'loan_installments', { installmentId: installments[1].id, penaltyAmount: '0' })
+    await run('correctLoanSchedule', 'loans', { requestId: rid(), loanId: loan.id, baseVersion: 1, reason: 'customer asked', lines: [{ installmentId: installments[0].id, dueDate: '2027-03-05', amount: '10000.00' }, { installmentId: installments[1].id, dueDate: '2027-04-05', amount: '10000.00' }, { installmentId: installments[2].id, dueDate: '2027-05-05', amount: '16000.00' }] })
     await run('deleteLoan', 'loans', { loanId: loan.id })
     await run('deleteCustomer', 'customers', { customerId: customer.id })
 
@@ -58,6 +61,7 @@ describe('every state-changing command writes an audit entry', () => {
     const entry = await run<{ id: string }>('recordManualLedgerEntry', 'capital_transactions', { requestId: rid(), kind: 'owner_capital', date: '2027-02-01', amount: '1000.00', description: 'opening capital' })
     await run('reverseManualLedgerEntry', 'capital_transactions', { entryId: entry.id, reason: 'entered twice' })
     await run('setMinimumReserve', 'capital_pools', { minimumReserve: '100.00' })
+    await run('updateBusinessProfile', 'settings', { requestId: rid(), displayName: 'Yavira Capital', address: '12 Market Road', phone: '9876543210', receiptFooter: '' })
 
     const created = await run<{ profile: { id: string } }>('createUser', 'profiles', { requestId: rid(), username: 'helper1', fullName: 'Helper', role: 'Staff' })
     await run('updateUser', 'profiles', { userId: created.profile.id, fullName: 'Helper Two', role: 'Staff', active: true })

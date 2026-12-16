@@ -7,7 +7,6 @@ export interface NavItem {
   module?: Module
 }
 
-// Settings arrive in the next Phase 2 slices.
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard' },
   { to: '/customers', label: 'Customers', module: 'customers' },
@@ -18,4 +17,5 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/reports', label: 'Reports', module: 'reports' },
   { to: '/users', label: 'Users', module: 'users' },
   { to: '/audit-logs', label: 'Audit log', module: 'auditLogs' },
+  { to: '/settings', label: 'Settings', module: 'settings' },
 ]

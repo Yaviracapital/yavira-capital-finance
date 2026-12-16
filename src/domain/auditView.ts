@@ -44,12 +44,15 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
       return { title: `${verb(e.action)} customer ${who}`, link: id && e.action !== 'delete' ? `/customers/${id}` : null }
     }
     case 'loans':
+      if (e.action === 'schedule_corrected') return { title: `Corrected the repayment schedule (now version ${typeof n?.schedule_version === 'number' ? n.schedule_version : '?'})${pick(n, 'reason') ? ` — ${pick(n, 'reason')}` : ''}`, link: id ? `/loans/${id}` : null }
       return { title: `${e.action === 'loan_creation' ? 'Created' : verb(e.action)} loan ${pick(n ?? o, 'loan_code') ?? ''} for ${money(n ?? o, 'loan_amount') || 'an amount'}`.replace(/\s+/g, ' ').trim(), link: id && e.action !== 'delete' ? `/loans/${id}` : null }
     case 'collections':
       return {
         title: e.action === 'collection' ? `Recorded payment ${pick(n, 'receipt_number') ?? ''} of ${money(n, 'payment_amount')}`.replace(/\s+/g, ' ').trim() : `Reversed payment ${pick(o, 'receipt_number') ?? ''} of ${money(o, 'payment_amount')}`.replace(/\s+/g, ' ').trim(),
         link: id ? `/receipts/${id}` : null,
       }
+    case 'loan_installments':
+      return { title: `Set the penalty on installment ${n && typeof n.installment_number === 'number' ? n.installment_number : ''} to ${money(n, 'penalty_amount') || 'nothing'}`.replace(/\s+/g, ' ').trim(), link: pick(n, 'loan_id') ? `/loans/${pick(n, 'loan_id')}` : null }
     case 'expenses':
       return { title: `${verb(e.action)} expense of ${money(n ?? o, 'amount') || 'an amount'}${pick(n ?? o, 'description') ? ` — ${pick(n ?? o, 'description')}` : ''}`, link: null }
     case 'expense_categories':
@@ -62,6 +65,8 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
     }
     case 'capital_pools':
       return { title: `Changed the minimum cash reserve to ${money(n, 'minimum_reserve')}`.trim(), link: null }
+    case 'settings':
+      return { title: 'Changed the business details printed on receipts', link: '/settings' }
     case 'profiles': {
       const who = pick(n ?? o, 'full_name') ? `${pick(n ?? o, 'full_name')} (${pick(n ?? o, 'username') ?? ''})` : 'a user'
       if (n && n.password_reset === true) return { title: 'Reset a user\'s password', link: id ? `/users/${id}` : null }
