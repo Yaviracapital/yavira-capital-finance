@@ -50,6 +50,8 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
         title: e.action === 'collection' ? `Recorded payment ${pick(n, 'receipt_number') ?? ''} of ${money(n, 'payment_amount')}`.replace(/\s+/g, ' ').trim() : `Reversed payment ${pick(o, 'receipt_number') ?? ''} of ${money(o, 'payment_amount')}`.replace(/\s+/g, ' ').trim(),
         link: id ? `/receipts/${id}` : null,
       }
+    case 'loan_installments':
+      return { title: `Set the penalty on installment ${n && typeof n.installment_number === 'number' ? n.installment_number : ''} to ${money(n, 'penalty_amount') || 'nothing'}`.replace(/\s+/g, ' ').trim(), link: pick(n, 'loan_id') ? `/loans/${pick(n, 'loan_id')}` : null }
     case 'expenses':
       return { title: `${verb(e.action)} expense of ${money(n ?? o, 'amount') || 'an amount'}${pick(n ?? o, 'description') ? ` — ${pick(n ?? o, 'description')}` : ''}`, link: null }
     case 'expense_categories':

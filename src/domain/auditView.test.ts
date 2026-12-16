@@ -32,6 +32,9 @@ describe('describeAudit', () => {
     expect(e('profiles', 'create', null, { full_name: 'Sam', username: 'sam1' }).title).toBe('Created user Sam (sam1)')
     expect(e('profiles', 'update', { must_change_password: false }, { must_change_password: true, password_reset: true }).title).toBe("Reset a user's password")
   })
+  it('describes a penalty change and links to the loan', () => {
+    expect(e('loan_installments', 'update', { penalty_amount: '0.00' }, { penalty_amount: '250.00', loan_id: 'L9', installment_number: 3 })).toEqual({ title: 'Set the penalty on installment 3 to ₹250.00', link: '/loans/L9' })
+  })
   it('describes manual cash entries and their reversals', () => {
     expect(e('capital_transactions', 'create', null, { type: 'owner_drawing', amount: '10000.00', description: 'travel' }).title).toBe('Recorded an owner drawing of ₹10,000.00 — travel')
     expect(e('capital_transactions', 'update', { type: 'owner_drawing', amount: '10000.00' }, { type: 'owner_drawing_reversal', amount: '10000.00', description: 'Reversal: typo' }).title).toBe('Reversed an owner drawing of ₹10,000.00 — Reversal: typo')

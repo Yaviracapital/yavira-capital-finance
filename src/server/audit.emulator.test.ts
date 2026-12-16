@@ -47,6 +47,7 @@ describe('every state-changing command writes an audit entry', () => {
     const { loan, installments } = await run<{ loan: { id: string }; installments: { id: string }[] }>('createLoan', 'loans', { requestId: rid(), customerId: customer.id, loanAmount: '30000.00', interestAmount: '6000.00', numberOfInstallments: 3, repaymentFrequency: 'monthly', startDate: '2027-02-28', loanIssueDate: '2027-02-01' })
     const paid = await run<{ collection: { id: string } }>('recordCollection', 'collections', { requestId: rid(), loanId: loan.id, installmentId: installments[0].id, paymentAmount: '1000.00', paymentMode: 'cash' })
     await run('reverseCollection', 'collections', { collectionId: paid.collection.id })
+    await run('setInstallmentPenalty', 'loan_installments', { installmentId: installments[1].id, penaltyAmount: '250' })
     await run('deleteLoan', 'loans', { loanId: loan.id })
     await run('deleteCustomer', 'customers', { customerId: customer.id })
 

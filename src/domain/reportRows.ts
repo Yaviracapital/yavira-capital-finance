@@ -53,6 +53,7 @@ export interface DueRow {
   installmentId: string
   loanId: string
   loanCode: string
+  customerId: string
   customerName: string
   customerMobile: string
   installmentNumber: number
@@ -74,7 +75,7 @@ export function buildDueRows(open: Open[], loans: LoanRow[], customers: Customer
       const loan = loanById.get(i.loan_id) as LoanRow
       const customer = customerById.get(loan.customer_id)
       return {
-        installmentId: i.id, loanId: loan.id, loanCode: loan.loan_code, customerName: customer?.name ?? 'Unknown customer', customerMobile: customer?.mobile ?? '',
+        installmentId: i.id, loanId: loan.id, loanCode: loan.loan_code, customerId: loan.customer_id, customerName: customer?.name ?? 'Unknown customer', customerMobile: customer?.mobile ?? '',
         installmentNumber: i.installment_number, installmentCount: loan.number_of_installments, dueDate: i.due_date, remaining: toMoney(i.remaining_amount),
         daysOverdue: Math.max(0, daysBetween(i.due_date, today)), partlyPaid: new Decimal(i.amount_paid).greaterThan(0),
       }

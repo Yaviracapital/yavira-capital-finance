@@ -256,6 +256,33 @@ try {
   await s2.goto(`${BASE}/reports/loans`)
   await s2.waitForSelector('td:has-text("LOAN-000001")')
   check('Staff can open reports', true)
+
+  // 11. Penalties, WhatsApp buttons, cash ledger export
+  m.on('dialog', (d) => d.accept('300'))
+  await m.goto(loanUrl)
+  await m.waitForSelector('h1:has-text("LOAN-000001")')
+  await m.locator('tr:has-text("₹16,000.00") button:has-text("Set")').first().click()
+  await m.waitForSelector('text=Penalties recorded')
+  const loanText = await m.textContent('body')
+  check('A Manager records a penalty of 300; it is shown but outstanding stays 36,000', loanText.includes('Penalties recorded') && loanText.includes('300.00') && loanText.includes('36,000.00'))
+  await s2.goto(loanUrl)
+  await s2.waitForSelector('h1:has-text("LOAN-000001")')
+  check('Staff sees the penalty but has no Set/Edit button', (await s2.locator('button:has-text("Set")').count()) === 0 && (await s2.textContent('body')).includes('300.00'))
+  // The test network cannot reach wa.me, so capture the link the app asks the browser to open instead of following it.
+  await m.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return {} } })
+  await m.click('button:has-text("Send on WhatsApp")')
+  const waUrl = decodeURIComponent((await m.evaluate(() => window.__opened))[0] ?? '')
+  check('Loan "Send on WhatsApp" opens a chat link to the customer (+91) with the loan details', waUrl.includes('wa.me/919876543210') && waUrl.includes('LOAN-000001') && waUrl.includes('36,000.00'), waUrl.slice(0, 120))
+  await m.goto(`${BASE}/reports/dues`)
+  await m.waitForSelector('td:has-text("Smoke Customer")')
+  const href = decodeURIComponent((await m.locator('a:has-text("WhatsApp")').first().getAttribute('href')) ?? '')
+  check('Dues report has a per-customer WhatsApp reminder addressed to the customer', href.includes('wa.me/919876543210') && href.includes('Smoke Customer') && href.includes('10,000.00'), href.slice(0, 160))
+  await m.goto(`${BASE}/cash-ledger`)
+  await m.waitForSelector('h1:has-text("Cash ledger")')
+  await m.waitForSelector('button:has-text("Download Excel")')
+  const [ledgerDl] = await Promise.all([m.waitForEvent('download'), m.click('button:has-text("Download Excel")')])
+  const ledgerBytes = readFileSync(await ledgerDl.path()).toString('latin1')
+  check('Cash ledger downloads as Excel with its columns', ledgerDl.suggestedFilename().endsWith('.xlsx') && ledgerBytes.includes('Owner drawings') && ledgerBytes.includes('Closing'), ledgerDl.suggestedFilename())
 } catch (e) {
   check('smoke run completed without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
 } finally {

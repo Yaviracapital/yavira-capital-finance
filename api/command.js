@@ -1148,6 +1148,29 @@ async function seedDefaultExpenseCategories(ctx, actor, _rawInput) {
   });
 }
 
+// src/server/installments.ts
+async function setInstallmentPenalty(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const installmentId = reqStr(input, "installmentId", 140);
+  const penalty = money(input, "penaltyAmount", { allowZero: true });
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("loan_installments").doc(installmentId);
+    const snap = await tx.get(ref);
+    const before = snap.exists ? { id: installmentId, ...snap.data() } : void 0;
+    if (!before) throw new CommandError("Installment not found.", 404);
+    const loanSnap = await tx.get(ctx.db.collection("loans").doc(before.loan_id));
+    if (!loanSnap.exists || loanSnap.data()?.deleted_at) throw new CommandError("Loan not found.", 404);
+    if ((before.penalty_amount ?? "0.00") === penalty) return before;
+    const after = { ...before, penalty_amount: penalty, updated_at: ctx.now().toISOString() };
+    const doc = { ...after };
+    delete doc.id;
+    tx.set(ref, doc);
+    writeAudit(tx, ctx, `aud_pen_${installmentId}_${ctx.now().getTime()}`, actor, "update", "loan_installments", installmentId, { penalty_amount: before.penalty_amount ?? "0.00", loan_id: before.loan_id, installment_number: before.installment_number }, { penalty_amount: penalty, loan_id: before.loan_id, installment_number: before.installment_number });
+    return after;
+  });
+}
+
 // src/server/users.ts
 import { randomInt } from "node:crypto";
 
@@ -1457,7 +1480,8 @@ var COMMANDS = {
   createUser,
   updateUser,
   resetUserPassword,
-  deleteUser
+  deleteUser,
+  setInstallmentPenalty
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;

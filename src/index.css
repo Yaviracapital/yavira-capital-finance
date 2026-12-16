@@ -43,3 +43,4 @@ a { color: var(--brand-primary); }
 .setup-code { font-size: 20px; letter-spacing: 2px; background: #f1f3f7; padding: 4px 10px; border-radius: 6px; user-select: all; }
 .audit-detail > td { background: #f8f9fb; } .audit-detail .table { margin: 0; }
 .num { text-align: right; } .report-summary { margin: 8px 0; } .report-card { display: grid; gap: 4px; text-decoration: none; color: inherit; } .report-card:hover { border-color: var(--brand-primary); } .report-cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.small-btn { padding: 2px 8px; font-size: 12px; margin-left: 6px; }
