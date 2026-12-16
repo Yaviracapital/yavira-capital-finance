@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// Real-browser smoke test of the main money flow through the actual UI, against the Firebase emulators.
+// Run:  npm run e2e:smoke      (needs Java for the emulators and a Chromium; not part of CI)
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { initializeApp } from 'firebase-admin/app'
+import { getAuth } from 'firebase-admin/auth'
+import { getFirestore } from 'firebase-admin/firestore'
+
+const require = createRequire(import.meta.url)
+const { chromium } = require('playwright')
+const PORT = 5199
+const BASE = `http://127.0.0.1:${PORT}`
+const DOMAIN = 'login.yavira-capital-finance.internal'
+const PASSWORD = 'Smoke-Test-Pass-1'
+
+initializeApp({ projectId: 'demo-yavira-capital' })
+async function seed(username, role, extra = {}) {
+  const user = await getAuth().createUser({ email: `${username}@${DOMAIN}`, password: PASSWORD, displayName: username })
+  const now = new Date().toISOString()
+  await getFirestore().collection('profiles').doc(user.uid).set({ id: user.uid, username, full_name: `${username} user`, role, phone: null, active: true, last_login_at: null, created_at: now, updated_at: now, created_by: null, deleted_at: null, deleted_by: null, must_change_password: false, ...extra })
+}
+await seed('admin', 'DB_Admin'); await seed('manager', 'Manager'); await seed('staff', 'Staff', { must_change_password: true })
+
+const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+  env: { ...process.env, VITE_FIREBASE_API_KEY: 'smoke', VITE_FIREBASE_AUTH_DOMAIN: 'demo-yavira-capital.firebaseapp.com', VITE_FIREBASE_PROJECT_ID: 'demo-yavira-capital', VITE_FIREBASE_APP_ID: '1:0:web:0', VITE_USE_FIREBASE_EMULATOR: 'true' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+})
+let serverLog = ''
+vite.stdout.on('data', (d) => (serverLog += d)); vite.stderr.on('data', (d) => (serverLog += d))
+for (let i = 0; i < 60 && !serverLog.includes('Local'); i++) await new Promise((r) => setTimeout(r, 500))
+
+const results = []
+const check = (name, ok, detail = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  -> ${detail}`}`) }
+let browser
+try {
+  browser = await chromium.launch()
+  const newPage = async () => { const ctx = await browser.newContext(); const p = await ctx.newPage(); p.setDefaultTimeout(15000); return p }
+  const login = async (p, user, pass = PASSWORD) => { await p.goto(BASE); await p.fill('#username', user); await p.fill('#password', pass); await p.click('button:has-text("Sign in")') }
+
+  // 1. Staff: forced password change on first login
+  let p = await newPage()
+  await login(p, 'staff')
+  await p.waitForSelector('text=Set your password')
+  check('Staff with a setup code is forced to the Change Password screen', true)
+  await p.fill('#np', 'MyOwn-Password-9'); await p.fill('#cp', 'MyOwn-Password-9'); await p.click('button:has-text("Save password")')
+  await p.waitForSelector('text=Welcome')
+  check('After choosing a password Staff reaches the dashboard', true)
+  // NOTE: the Admin SDK always checks token revocation against the EMULATOR (it does not by default in production), and a password
+  // change revokes older tokens -- so, as a real user would after a reset, sign in again with the new password.
+  await p.click('button:has-text("Sign out")')
+  await p.waitForSelector('text=Sign in')
+  await login(p, 'staff', 'MyOwn-Password-9')
+  await p.waitForSelector('text=Welcome')
+  check('Staff signs in again with the NEW password', true)
+  const stale = await newPage()
+  await login(stale, 'staff', PASSWORD)
+  await stale.waitForSelector('text=Incorrect Login ID or password')
+  check('The old one-time setup code no longer works', true)
+  await p.goto(`${BASE}/customers`)
+  await p.waitForSelector('h1:has-text("Customers")')
+  check('E-2: Staff sees NO "Add customer" button', (await p.locator('text=Add customer').count()) === 0)
+  await p.goto(`${BASE}/customers/new`)
+  await p.waitForSelector('text=Not allowed')
+  check('E-2: Staff is blocked from the add-customer route', true)
+
+  // 2. Manager: customer -> loan (preview, confirm)
+  const m = await newPage()
+  await login(m, 'manager')
+  await m.waitForSelector('text=Welcome')
+  await m.goto(`${BASE}/customers/new`)
+  await m.fill('#name', 'Smoke Customer'); await m.fill('#mobile', '9876543210'); await m.click('button:has-text("Save customer")')
+  await m.waitForSelector('h1:has-text("Smoke Customer")')
+  check('Manager creates a customer (CUST-000001)', (await m.textContent('body')).includes('CUST-000001'))
+  await m.goto(`${BASE}/loans/new`)
+  await m.selectOption('#customerId', { label: 'Smoke Customer (CUST-000001)' })
+  await m.fill('#loanAmount', '30000'); await m.fill('#interestAmount', '6000'); await m.fill('#installments', '3')
+  await m.click('button:has-text("Preview schedule")')
+  await m.waitForSelector('text=Schedule preview')
+  check('Preview shows total repayment 36,000', (await m.textContent('body')).includes('36,000.00'))
+  await m.fill('[aria-label="Amount 1"]', '10000.00'); await m.fill('[aria-label="Amount 2"]', '10000.00')
+  check('Editing amounts to a wrong sum blocks confirmation', await m.locator('button:has-text("Confirm and create loan")').isDisabled())
+  await m.fill('[aria-label="Amount 3"]', '16000.00')
+  await m.click('button:has-text("Confirm and create loan")')
+  await m.waitForSelector('h1:has-text("LOAN-000001")')
+  check('Loan LOAN-000001 is created from the edited schedule', (await m.textContent('body')).includes('16,000.00'))
+  const loanUrl = m.url()
+
+  // 3. Staff records a payment on that loan; receipt appears
+  await p.goto(loanUrl)
+  await p.waitForSelector('h1:has-text("LOAN-000001")')
+  check('Staff cannot see "Delete loan"', (await p.locator('text=Delete loan').count()) === 0)
+  await p.locator('button:has-text("Record payment")').first().click()
+  await p.fill('#payAmount', '4000')
+  await p.click('button:has-text("Save payment")')
+  await p.waitForSelector('text=Payment Receipt')
+  const receiptText = await p.textContent('body')
+  check('Receipt RCPT-000001 shows outstanding 36,000 -> 32,000', receiptText.includes('RCPT-000001') && receiptText.includes('36,000.00') && receiptText.includes('32,000.00'))
+  await p.goto(loanUrl)
+  await p.waitForSelector('text=Outstanding')
+  check('Loan page now shows partial status and 32,000 outstanding', (await p.textContent('body')).includes('32,000.00') && (await p.locator('.badge-warn').count()) > 0)
+  await p.goto(`${BASE}/`)
+  await p.waitForSelector('text=Outstanding')
+  check('Dashboard shows outstanding 32,000', (await p.textContent('body')).includes('32,000.00'))
+
+  // 4. Overpayment is refused with a readable message
+  await p.goto(loanUrl)
+  await p.waitForSelector('h1:has-text("LOAN-000001")')
+  await p.locator('button:has-text("Record payment")').first().click()
+  await p.fill('#payAmount', '999999')
+  await p.click('button:has-text("Save payment")')
+  await p.waitForSelector('text=exceeds the remaining amount')
+  check('Overpayment is refused with a clear message', true)
+
+  // 5. DB_Admin reverses it
+  const a = await newPage()
+  await login(a, 'admin')
+  await a.waitForSelector('text=Welcome')
+  await a.goto(loanUrl)
+  await a.waitForSelector('h1:has-text("LOAN-000001")')
+  a.on('dialog', (d) => d.accept())
+  await a.locator('button:has-text("Reverse")').click()
+  await a.waitForSelector('text=No payments yet')
+  check('DB_Admin reverses the payment; outstanding returns to 36,000', (await a.textContent('body')).includes('36,000.00'))
+} catch (e) {
+  check('smoke run completed without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
+} finally {
+  await browser?.close()
+  vite.kill()
+}
+const failed = results.filter((r) => !r.ok)
+console.log(`\n${results.length - failed.length}/${results.length} checks passed`)
+if (failed.length) { console.log(serverLog.split('\n').slice(-15).join('\n')); process.exit(1) }

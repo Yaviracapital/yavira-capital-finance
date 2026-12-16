@@ -27,7 +27,8 @@ export async function handleCommandRequest(req: CommandRequest, deps: HttpDeps):
   let uid: string
   try {
     uid = await deps.verifyToken(value.slice('Bearer '.length))
-  } catch {
+  } catch (e) {
+    deps.log?.('token verification failed', e)
     return { status: 401, json: { error: 'Invalid or expired session. Please sign in again.' } }
   }
   const body = req.body as { name?: unknown; input?: unknown } | null

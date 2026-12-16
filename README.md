@@ -5,10 +5,20 @@ IM Enterprises Finance reference (see `docs/PORTING_NOTES.md`).
 
 > **Branding is a placeholder** (decision A-1 open). Replace values in `src/config/brand.ts` and `public/logo.svg`.
 
-## Status (Phase 1)
-Done: project scaffold, brand/business config, 3-role permission matrix, Firebase login + forced password change, deny-by-default rules,
-first-admin bootstrap, CI, ported financial engines with their tests.
-Not yet: customers, loans, collections, receipts, expenses, capital ledger, reports, user management (Phase 2).
+## Status
+**Phase 1 (foundation)** — done: scaffold, brand/business config, 3-role matrix, Firebase login + forced password change, first-admin bootstrap, CI, ported engines.
+
+**Phase 2 (lending core) — in progress**
+Done (tested): server command layer (customers, loans, collections, reversals, deletions) with audit log, ledger, receipt numbers and counters written
+in one transaction; read-only Firestore rules (browsers cannot write business data); customers, loans (schedule preview/edit/confirm), payments,
+receipts, collections-by-day and dashboard screens; a real-browser smoke test of the whole money flow.
+Still to build: expenses, owner-capital entry + cash ledger screens, reports and exports, user management screens (create-user command), audit-log screen,
+schedule correction after a loan is active, penalties, WhatsApp share buttons.
+
+## Architecture in one paragraph
+Browsers **read** Firestore directly (role-based rules) and **write only through** `POST /api/command` (`src/server/*`, bundled to `api/command.js`).
+The server re-derives every amount with the ported engines, checks the caller's role from Firestore, and writes data + ledger + audit in one transaction.
+Every command is idempotent on a client `requestId`. `api/command.js` is generated (`npm run build:api`) and committed; CI fails if it is stale.
 
 ## Commands
 ```bash
@@ -18,6 +28,7 @@ npm test                 # pure tests (engines, utils, roles) — no Firebase/Ja
 npm run test:emulators   # security-rules tests against the Firebase emulators (needs Java)
 npm run dev              # needs VITE_FIREBASE_* (see .env.example); otherwise shows a "not configured" screen
 npm run build
+npm run e2e:smoke        # real-browser test of the main flow against the emulators (needs Java + Chromium)
 ```
 
 ## Setting up a Yavira Firebase project (once)

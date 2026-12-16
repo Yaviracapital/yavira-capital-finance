@@ -12,7 +12,8 @@
     "test:emulators": "firebase emulators:exec --only firestore,auth \"vitest run -c vitest.emulator.config.ts --passWithNoTests\"",
     "emulators": "firebase emulators:start --only firestore,auth",
     "bootstrap:admin": "node scripts/bootstrapAdmin.mjs",
-    "build:api": "node scripts/buildApi.mjs"
+    "build:api": "node scripts/buildApi.mjs",
+    "e2e:smoke": "firebase emulators:exec --only firestore,auth --project demo-yavira-capital \"node scripts/e2eSmoke.mjs\""
   },
   "dependencies": {
     "decimal.js": "^10.4.3",

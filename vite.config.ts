@@ -1,12 +1,35 @@
 /// <reference types="vitest" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
+
+// Dev-only: serves POST /api/command from the SAME server code the deployed function uses, but only when the Firebase
+// emulators are running (FIRESTORE_EMULATOR_HOST set). Never active in a build or against a real project.
+function devApi(): Plugin {
+  return {
+    name: 'yavira-dev-api',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/command', async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        let body: unknown = {}
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { /* invalid JSON -> handled as bad request */ }
+        const send = (status: number, json: unknown) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(json)) }
+        if (!process.env.FIRESTORE_EMULATOR_HOST) return send(503, { error: 'The dev API only runs against the Firebase emulators. Use `npm run emulators`, or `vercel dev`.' })
+        const mod = (await server.ssrLoadModule('/src/server/vercelHandler.ts')) as { default: (rq: unknown, rs: unknown) => Promise<void> }
+        const fake = { status(code: number) { res.statusCode = code; return fake }, json(b: unknown) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(b)) }, setHeader(k: string, v: string) { res.setHeader(k, v) } }
+        await mod.default({ method: req.method, headers: req.headers, body }, fake)
+      })
+    },
+  }
+}
 
 // `npm test` runs the pure tests only (engines, utils, role matrix, config): they need no Firebase
 // emulator, so they run anywhere, including CI without Java. Rules/service tests that need the
 // emulator live in *.emulator.test.ts and run through vitest.emulator.config.ts.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), devApi()],
   test: {
     environment: 'node',
     globals: true,
