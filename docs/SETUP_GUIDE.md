@@ -15,6 +15,21 @@ setup. Most steps need **your** Google, Vercel and GitHub accounts, so they are 
 | Deploy rules, create the first admin, run the checker | You on your computer, **or** me if you give me a way in | Needs the service-account key, which must never be pasted into chat |
 | Everything in the app, tests, CI, this guide | Done | |
 
+## Status of the live project (updated 2026-12-16)
+
+| Item | State |
+|---|---|
+| Firebase project | `yavira-capital` (ACTIVE) |
+| Firestore | Native mode, **`asia-south1` (Mumbai)**, production mode |
+| Authentication | Email/Password enabled; **open sign-up disabled** (`disabledUserSignup: true`, verified through the API); MFA off |
+| Security rules | **Deployed and verified**: the live ruleset text is identical to `firestore.rules`; an anonymous visitor is refused on all 14 business collections (`npm run check:setup`) |
+| Web app | Registered as `yavira-web` (app id `1:816455521738:web:ed8d782e436b0ecf0feb33`); config values are in the Firebase console |
+| First DB_Admin | **Not created yet** |
+| Billing (Blaze), budget alert, point-in-time recovery, backups | **Not done yet** (PITR is currently disabled; needs Blaze) |
+| API-key restriction to Yavira domains | **Not done yet** (do it once the Vercel domain exists) |
+| Setup service-account key | Was used once for the steps above. **Delete it** (Google Cloud → IAM → Service accounts → Keys) and create a fresh key only for Vercel |
+| Vercel project | **Not created yet** (needs Yavira's own Vercel account/team) |
+
 ## 1. Firebase project (Google account)
 
 1. <https://console.firebase.google.com> → **Add project** → name `Yavira Capital`. Note the **project id** it generates (e.g. `yavira-capital-1a2b3`). Turn **Google Analytics off** (not used).
