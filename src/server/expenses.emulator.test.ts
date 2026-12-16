@@ -227,3 +227,22 @@ describe('reconciliation: Daily Ledger closing always equals Business Cash', () 
     rows.forEach((r, i) => { if (i > 0) expect(r.opening).toBe(rows[i - 1].closing) })
   })
 })
+
+describe('money is always stored as a 2-decimal string, however it was typed', () => {
+  it('an expense, a manual entry, a reserve and a payment typed as whole numbers or with one decimal are normalised', async () => {
+    const c = await category()
+    const e = await cmd<ExpenseRow>(staff, 'createExpense', expenseInput(c.id, { amount: '2500' }))
+    expect(e.amount).toBe('2500.00')
+    const m = await cmd<CapitalTransactionRow>(manager, 'recordManualLedgerEntry', { requestId: rid(), kind: 'owner_capital', date: '2027-02-01', amount: '1000.5', description: 'opening capital' })
+    expect(m.amount).toBe('1000.50')
+    expect((await cmd<CapitalPoolRow>(manager, 'setMinimumReserve', { minimumReserve: '300' })).minimum_reserve).toBe('300.00')
+    const customer = await cmd<CustomerRow>(manager, 'createCustomer', { requestId: rid(), name: 'R', mobile: '9876543210' })
+    const { loan, installments } = await cmd<{ loan: LoanRow; installments: LoanInstallmentRow[] }>(manager, 'createLoan', { requestId: rid(), customerId: customer.id, loanAmount: '30000', interestAmount: '6000.5', numberOfInstallments: 3, repaymentFrequency: 'monthly', startDate: '2027-02-28', loanIssueDate: '2027-02-01' })
+    expect(loan).toMatchObject({ loan_amount: '30000.00', interest_amount: '6000.50' })
+    const paid = await cmd<{ collection: { payment_amount: string } }>(staff, 'recordCollection', { requestId: rid(), loanId: loan.id, installmentId: installments[0].id, paymentAmount: '4000', paymentMode: 'cash' })
+    expect(paid.collection.payment_amount).toBe('4000.00')
+    const ledgerAmounts = (await ledger()).map((t) => t.amount)
+    expect(ledgerAmounts.filter((a) => !/^\d+\.\d{2}$/.test(a))).toEqual([]) // every ledger amount is exactly 2 decimals
+    for (const doc of await all<Record<string, unknown>>('collections')) expect(String(doc.payment_amount)).toMatch(/^\d+\.\d{2}$/)
+  })
+})

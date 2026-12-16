@@ -73,177 +73,6 @@ var BUSINESS = {
   minPasswordLength: 8
 };
 
-// src/server/core.ts
-var CommandError = class extends Error {
-  status;
-  constructor(message, status = 400) {
-    super(message);
-    this.status = status;
-  }
-};
-async function resolveActor(ctx, uid) {
-  const snap = await ctx.db.collection("profiles").doc(uid).get();
-  const profile = snap.data();
-  if (!profile || !profile.active || profile.deleted_at || !BUSINESS.roles.includes(profile.role)) {
-    throw new CommandError("Not authorized: no active account for this action.", 403);
-  }
-  return { uid, role: profile.role, fullName: profile.full_name };
-}
-function adminAuth(ctx) {
-  if (!ctx.auth) throw new CommandError("The authentication service is not available.", 500);
-  return ctx.auth;
-}
-function requireRole(actor, allowed) {
-  if (!allowed.includes(actor.role)) throw new CommandError("Not authorized: your role does not permit this action.", 403);
-}
-function asObject(value) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new CommandError("Invalid request body.");
-  return value;
-}
-function str(input, key, opts = {}) {
-  const v = input[key];
-  if (v === void 0 || v === null || v === "") {
-    if (opts.required) throw new CommandError(`${key} is required.`);
-    return null;
-  }
-  if (typeof v !== "string") throw new CommandError(`${key} must be text.`);
-  const t = v.trim();
-  if (opts.required && !t) throw new CommandError(`${key} is required.`);
-  if (t.length > (opts.max ?? 500)) throw new CommandError(`${key} is too long.`);
-  return t || null;
-}
-function reqStr(input, key, max) {
-  return str(input, key, { required: true, max });
-}
-function isoDate(input, key, required = true) {
-  const v = str(input, key, { required });
-  if (v === null) return null;
-  const d = /* @__PURE__ */ new Date(`${v}T00:00:00Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) throw new CommandError(`${key} must be a real date (YYYY-MM-DD).`);
-  return v;
-}
-function money(input, key, opts = {}) {
-  const v = reqStr(input, key);
-  if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new CommandError(`${key} must be an amount with at most 2 decimals.`);
-  if (!opts.allowZero && Number(v) <= 0) throw new CommandError(`${key} must be greater than zero.`);
-  return v;
-}
-function requestId(input) {
-  const v = reqStr(input, "requestId");
-  if (!/^[A-Za-z0-9_-]{8,80}$/.test(v)) throw new CommandError("Invalid requestId.");
-  return v;
-}
-function formatCode(prefix, value, width = 6) {
-  return `${prefix}-${String(value).padStart(width, "0")}`;
-}
-async function reserveCounter(tx, db, name) {
-  const ref = db.collection("counters").doc(name);
-  const snap = await tx.get(ref);
-  const value = (snap.data()?.value ?? 0) + 1;
-  return { value, commit: () => tx.set(ref, { value }) };
-}
-function writeAudit(tx, ctx, id, actor, action, module, recordId, oldData, newData) {
-  tx.set(ctx.db.collection("audit_logs").doc(id), {
-    user_id: actor.uid,
-    action,
-    module,
-    record_id: recordId,
-    old_data: oldData === null || oldData === void 0 ? null : JSON.parse(JSON.stringify(oldData)),
-    new_data: newData === null || newData === void 0 ? null : JSON.parse(JSON.stringify(newData)),
-    created_at: ctx.now().toISOString()
-  });
-}
-
-// src/server/customers.ts
-function customerFields(input) {
-  const mobile = reqStr(input, "mobile", 20);
-  if (!/^\d{10}$/.test(mobile)) throw new CommandError("Mobile number must be exactly 10 digits.");
-  const altMobile = str(input, "altMobile", { max: 20 });
-  const refMobile = str(input, "referenceMobile", { max: 20 });
-  for (const [label, v] of [["Alternate mobile", altMobile], ["Reference mobile", refMobile]]) {
-    if (v && !/^\d{10}$/.test(v)) throw new CommandError(`${label} must be exactly 10 digits.`);
-  }
-  return {
-    name: reqStr(input, "name", 120),
-    mobile,
-    short_name: str(input, "shortName", { max: 60 }),
-    alt_mobile: altMobile,
-    address: str(input, "address", { max: 300 }),
-    area: str(input, "area", { max: 100 }),
-    district: str(input, "district", { max: 100 }),
-    state: str(input, "state", { max: 100 }),
-    occupation: str(input, "occupation", { max: 100 }),
-    reference_name: str(input, "referenceName", { max: 120 }),
-    reference_mobile: refMobile,
-    notes: str(input, "notes", { max: 1e3 })
-  };
-}
-async function createCustomer(ctx, actor, rawInput) {
-  requireRole(actor, ["DB_Admin", "Manager"]);
-  const input = asObject(rawInput);
-  const fields = customerFields(input);
-  const reqId = requestId(input);
-  const id = `cust_${reqId}`;
-  return ctx.db.runTransaction(async (tx) => {
-    const ref = ctx.db.collection("customers").doc(id);
-    const existing = await tx.get(ref);
-    if (existing.exists) return { id, ...existing.data() };
-    const counter = await reserveCounter(tx, ctx.db, "customer_code");
-    const now = ctx.now().toISOString();
-    const row = {
-      id,
-      customer_code: formatCode(BUSINESS.codePrefixes.customer, counter.value),
-      ...fields,
-      country: BUSINESS.locale.country,
-      active: true,
-      created_by: actor.uid,
-      created_at: now,
-      updated_at: now,
-      deleted_at: null,
-      deleted_by: null
-    };
-    const doc = { ...row };
-    delete doc.id;
-    tx.set(ref, doc);
-    counter.commit();
-    writeAudit(tx, ctx, `aud_${id}`, actor, "create", "customers", id, null, row);
-    return row;
-  });
-}
-async function updateCustomer(ctx, actor, rawInput) {
-  requireRole(actor, ["DB_Admin", "Manager"]);
-  const input = asObject(rawInput);
-  const id = reqStr(input, "customerId", 100);
-  const fields = customerFields(input);
-  return ctx.db.runTransaction(async (tx) => {
-    const ref = ctx.db.collection("customers").doc(id);
-    const snap = await tx.get(ref);
-    const before = snap.data();
-    if (!before || before.deleted_at) throw new CommandError("Customer not found.", 404);
-    const after = { ...before, ...fields, updated_at: ctx.now().toISOString() };
-    tx.set(ref, after);
-    writeAudit(tx, ctx, `aud_upd_${id}_${ctx.now().getTime()}`, actor, "update", "customers", id, { id, ...before }, { id, ...after });
-    return { id, ...after };
-  });
-}
-async function deleteCustomer(ctx, actor, rawInput) {
-  requireRole(actor, ["DB_Admin"]);
-  const id = reqStr(asObject(rawInput), "customerId", 100);
-  return ctx.db.runTransaction(async (tx) => {
-    const ref = ctx.db.collection("customers").doc(id);
-    const snap = await tx.get(ref);
-    const before = snap.data();
-    if (!before) throw new CommandError("Customer not found.", 404);
-    if (before.deleted_at) return { deleted: true };
-    const loans = await tx.get(ctx.db.collection("loans").where("customer_id", "==", id).where("deleted_at", "==", null).limit(1));
-    if (!loans.empty) throw new CommandError("This customer still has loans. Delete or close them first.", 409);
-    const now = ctx.now().toISOString();
-    tx.update(ref, { deleted_at: now, deleted_by: actor.uid, updated_at: now });
-    writeAudit(tx, ctx, `aud_del_${id}`, actor, "delete", "customers", id, { id, ...before }, null);
-    return { deleted: true };
-  });
-}
-
 // src/engine/financialEngine.ts
 import Decimal from "decimal.js";
 Decimal.set({ rounding: Decimal.ROUND_HALF_UP });
@@ -442,6 +271,177 @@ function generateFixedCalendarDateSchedule(start, numberOfInstallments, rawDates
     }
   }
   return results.map(toISODate);
+}
+
+// src/server/core.ts
+var CommandError = class extends Error {
+  status;
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+};
+async function resolveActor(ctx, uid) {
+  const snap = await ctx.db.collection("profiles").doc(uid).get();
+  const profile = snap.data();
+  if (!profile || !profile.active || profile.deleted_at || !BUSINESS.roles.includes(profile.role)) {
+    throw new CommandError("Not authorized: no active account for this action.", 403);
+  }
+  return { uid, role: profile.role, fullName: profile.full_name };
+}
+function adminAuth(ctx) {
+  if (!ctx.auth) throw new CommandError("The authentication service is not available.", 500);
+  return ctx.auth;
+}
+function requireRole(actor, allowed) {
+  if (!allowed.includes(actor.role)) throw new CommandError("Not authorized: your role does not permit this action.", 403);
+}
+function asObject(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new CommandError("Invalid request body.");
+  return value;
+}
+function str(input, key, opts = {}) {
+  const v = input[key];
+  if (v === void 0 || v === null || v === "") {
+    if (opts.required) throw new CommandError(`${key} is required.`);
+    return null;
+  }
+  if (typeof v !== "string") throw new CommandError(`${key} must be text.`);
+  const t = v.trim();
+  if (opts.required && !t) throw new CommandError(`${key} is required.`);
+  if (t.length > (opts.max ?? 500)) throw new CommandError(`${key} is too long.`);
+  return t || null;
+}
+function reqStr(input, key, max) {
+  return str(input, key, { required: true, max });
+}
+function isoDate(input, key, required = true) {
+  const v = str(input, key, { required });
+  if (v === null) return null;
+  const d = /* @__PURE__ */ new Date(`${v}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) throw new CommandError(`${key} must be a real date (YYYY-MM-DD).`);
+  return v;
+}
+function money(input, key, opts = {}) {
+  const v = reqStr(input, key);
+  if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new CommandError(`${key} must be an amount with at most 2 decimals.`);
+  if (!opts.allowZero && Number(v) <= 0) throw new CommandError(`${key} must be greater than zero.`);
+  return toMoney(v);
+}
+function requestId(input) {
+  const v = reqStr(input, "requestId");
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(v)) throw new CommandError("Invalid requestId.");
+  return v;
+}
+function formatCode(prefix, value, width = 6) {
+  return `${prefix}-${String(value).padStart(width, "0")}`;
+}
+async function reserveCounter(tx, db, name) {
+  const ref = db.collection("counters").doc(name);
+  const snap = await tx.get(ref);
+  const value = (snap.data()?.value ?? 0) + 1;
+  return { value, commit: () => tx.set(ref, { value }) };
+}
+function writeAudit(tx, ctx, id, actor, action, module, recordId, oldData, newData) {
+  tx.set(ctx.db.collection("audit_logs").doc(id), {
+    user_id: actor.uid,
+    action,
+    module,
+    record_id: recordId,
+    old_data: oldData === null || oldData === void 0 ? null : JSON.parse(JSON.stringify(oldData)),
+    new_data: newData === null || newData === void 0 ? null : JSON.parse(JSON.stringify(newData)),
+    created_at: ctx.now().toISOString()
+  });
+}
+
+// src/server/customers.ts
+function customerFields(input) {
+  const mobile = reqStr(input, "mobile", 20);
+  if (!/^\d{10}$/.test(mobile)) throw new CommandError("Mobile number must be exactly 10 digits.");
+  const altMobile = str(input, "altMobile", { max: 20 });
+  const refMobile = str(input, "referenceMobile", { max: 20 });
+  for (const [label, v] of [["Alternate mobile", altMobile], ["Reference mobile", refMobile]]) {
+    if (v && !/^\d{10}$/.test(v)) throw new CommandError(`${label} must be exactly 10 digits.`);
+  }
+  return {
+    name: reqStr(input, "name", 120),
+    mobile,
+    short_name: str(input, "shortName", { max: 60 }),
+    alt_mobile: altMobile,
+    address: str(input, "address", { max: 300 }),
+    area: str(input, "area", { max: 100 }),
+    district: str(input, "district", { max: 100 }),
+    state: str(input, "state", { max: 100 }),
+    occupation: str(input, "occupation", { max: 100 }),
+    reference_name: str(input, "referenceName", { max: 120 }),
+    reference_mobile: refMobile,
+    notes: str(input, "notes", { max: 1e3 })
+  };
+}
+async function createCustomer(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const fields = customerFields(input);
+  const reqId = requestId(input);
+  const id = `cust_${reqId}`;
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("customers").doc(id);
+    const existing = await tx.get(ref);
+    if (existing.exists) return { id, ...existing.data() };
+    const counter = await reserveCounter(tx, ctx.db, "customer_code");
+    const now = ctx.now().toISOString();
+    const row = {
+      id,
+      customer_code: formatCode(BUSINESS.codePrefixes.customer, counter.value),
+      ...fields,
+      country: BUSINESS.locale.country,
+      active: true,
+      created_by: actor.uid,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      deleted_by: null
+    };
+    const doc = { ...row };
+    delete doc.id;
+    tx.set(ref, doc);
+    counter.commit();
+    writeAudit(tx, ctx, `aud_${id}`, actor, "create", "customers", id, null, row);
+    return row;
+  });
+}
+async function updateCustomer(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const id = reqStr(input, "customerId", 100);
+  const fields = customerFields(input);
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("customers").doc(id);
+    const snap = await tx.get(ref);
+    const before = snap.data();
+    if (!before || before.deleted_at) throw new CommandError("Customer not found.", 404);
+    const after = { ...before, ...fields, updated_at: ctx.now().toISOString() };
+    tx.set(ref, after);
+    writeAudit(tx, ctx, `aud_upd_${id}_${ctx.now().getTime()}`, actor, "update", "customers", id, { id, ...before }, { id, ...after });
+    return { id, ...after };
+  });
+}
+async function deleteCustomer(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const id = reqStr(asObject(rawInput), "customerId", 100);
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("customers").doc(id);
+    const snap = await tx.get(ref);
+    const before = snap.data();
+    if (!before) throw new CommandError("Customer not found.", 404);
+    if (before.deleted_at) return { deleted: true };
+    const loans = await tx.get(ctx.db.collection("loans").where("customer_id", "==", id).where("deleted_at", "==", null).limit(1));
+    if (!loans.empty) throw new CommandError("This customer still has loans. Delete or close them first.", 409);
+    const now = ctx.now().toISOString();
+    tx.update(ref, { deleted_at: now, deleted_by: actor.uid, updated_at: now });
+    writeAudit(tx, ctx, `aud_del_${id}`, actor, "delete", "customers", id, { id, ...before }, null);
+    return { deleted: true };
+  });
 }
 
 // src/server/status.ts

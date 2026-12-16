@@ -41,3 +41,4 @@ a { color: var(--brand-primary); }
 
 .notice { background: #e8f3ff; border: 1px solid #b9d6f5; border-radius: 8px; padding: 8px 10px; margin: 0; }
 .setup-code { font-size: 20px; letter-spacing: 2px; background: #f1f3f7; padding: 4px 10px; border-radius: 6px; user-select: all; }
+.audit-detail > td { background: #f8f9fb; } .audit-detail .table { margin: 0; }

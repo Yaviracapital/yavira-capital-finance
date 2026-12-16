@@ -1,8 +1,8 @@
 // Read-only Firestore queries (allowed to browsers by role in firestore.rules). All filter archived records.
 // Single-field filters only, so no composite indexes are needed; sorting is done in memory.
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import { getDb } from '../lib/firebaseClient'
-import type { ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
+import type { AuditLogRow, ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
 
 const live = <T extends { deleted_at?: string | null }>(rows: T[]) => rows.filter((r) => !r.deleted_at)
 const withId = <T>(d: { id: string; data: () => unknown }) => ({ id: d.id, ...(d.data() as object) }) as T
@@ -118,4 +118,10 @@ export async function getUser(id: string): Promise<ProfileRow | undefined> {
   const snap = await getDoc(doc(getDb(), 'profiles', id))
   const row = snap.exists() ? withId<ProfileRow>(snap) : undefined
   return row && !row.deleted_at ? row : undefined
+}
+
+/** Audit entries created in [fromIso, toIso), newest first, at most `max` (the caller shows a notice when the cap is hit). Manager+ only (rules). */
+export async function listAuditLogs(fromIso: string, toIso: string, max = 500): Promise<AuditLogRow[]> {
+  const snap = await getDocs(query(collection(getDb(), 'audit_logs'), where('created_at', '>=', fromIso), where('created_at', '<', toIso), orderBy('created_at', 'desc'), limit(max)))
+  return snap.docs.map((d) => withId<AuditLogRow>(d))
 }

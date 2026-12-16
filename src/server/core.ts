@@ -5,6 +5,7 @@ import type { Auth } from 'firebase-admin/auth'
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import type { UserRole, ProfileRow, AuditAction } from '../types/database.types'
 import { BUSINESS } from '../config/business'
+import { toMoney } from '../engine/financialEngine'
 
 export class CommandError extends Error {
   status: number
@@ -79,12 +80,12 @@ export function isoDate(input: Obj, key: string, required = true): string | null
   return v
 }
 
-/** A money string: digits with at most 2 decimals. `allowZero` for fields such as interest. */
+/** A money string: digits with at most 2 decimals, returned in canonical 2-decimal form. `allowZero` for fields such as interest. */
 export function money(input: Obj, key: string, opts: { allowZero?: boolean } = {}): string {
   const v = reqStr(input, key)
   if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new CommandError(`${key} must be an amount with at most 2 decimals.`)
   if (!opts.allowZero && Number(v) <= 0) throw new CommandError(`${key} must be greater than zero.`)
-  return v
+  return toMoney(v) // canonical 2-decimal string: "4000" is stored as "4000.00" everywhere (ledger, receipts, audit)
 }
 
 export function requestId(input: Obj): string {

@@ -57,6 +57,10 @@ drops out of the Daily Ledger (IM had no such check). Pinned by the "closing equ
 * One normalisation of Login IDs everywhere (IM's create and update-credentials disagreed on case handling).
 * Not built (not needed yet): changing a Login ID.
 
+## Other improvements over IM
+* **Money normalisation:** the server's shared money validator returns the canonical 2-decimal string, so an amount typed as `4000` is stored as `4000.00` in payments, receipts, the ledger and the audit log (found by the browser test; pinned by an emulator test).
+* **Audit coverage guard:** `audit.emulator.test.ts` runs every command and fails if any writes no audit entry, or if a new command is added without being covered. The audit log is written by the server in the same transaction as each change (IM's was written by the browser and could be skipped or forged).
+
 ## Not ported (by decision) — do not re-add without a new decision
 Partners, partner portal, partner capital transactions, interest rate configs/policies/settlements, legacy investor ledger, broker commission,
 loan consolidation (+ conversion/relabel scripts), Renumber Codes, one-off backfill/cleanup/repair tools, local (localStorage) mode, `settings` scaffolding (to be built properly), `supabase/`.
