@@ -8,9 +8,7 @@ import { sumMoney } from '../../engine/financialEngine'
 import { BackLink, ErrorNote, Loading, Money, PageHeader } from '../../components/ui'
 import { moneyCell, ReportTable, type ReportColumn } from '../../components/ReportTable'
 import { formatDateDMY } from '../../utils/date'
-import { classifyInstallment } from '../../engine/collectionCalendarEngine'
-import { buildDueRows as buildReminderRows, customerLoanOrdinals } from '../../engine/dueMessageEngine'
-import { buildCustomerDueMessage, buildWhatsAppShareUrl, toWhatsAppPhone } from '../../utils/whatsappShare'
+import { makeReminderUrlBuilder } from '../../domain/dueReminders'
 
 const baseColumns: ReportColumn<DueRow>[] = [
   { header: 'Due date', render: (r) => formatDateDMY(r.dueDate), exportValue: (r) => formatDateDMY(r.dueDate) },
@@ -34,24 +32,7 @@ export function DuesReportPage() {
   }, [])
   const rows = data ? buildDueRows(data.open, data.loans, data.customers, today, view === 'overdue' ? { kind: 'overdue' } : { kind: 'range', from, to }) : []
 
-  // One WhatsApp reminder per customer, listing every installment of theirs that is in the table (the same wording the original app used).
-  const reminderUrl = (customerId: string): string => {
-    const mine = reminderRows.filter((r) => r.customerId === customerId)
-    const dates = mine.map((r) => r.dueDate).sort()
-    const first = rows.find((r) => r.customerId === customerId)
-    return buildWhatsAppShareUrl(buildCustomerDueMessage(first?.customerName ?? '', mine, dates[0], today, dates[dates.length - 1]), toWhatsAppPhone(first?.customerMobile))
-  }
-  const ordinals = data ? customerLoanOrdinals(data.loans) : new Map<string, number>()
-  const reminderRows = buildReminderRows(
-    rows.map((r) => ({
-      installment: { id: r.installmentId, due_date: r.dueDate, installment_number: r.installmentNumber, remaining_amount: r.remaining },
-      loan: { id: r.loanId, loan_code: r.loanCode, customer_id: r.customerId, number_of_installments: r.installmentCount },
-      customer: { id: r.customerId, name: r.customerName, mobile: r.customerMobile },
-      bucket: classifyInstallment({ due_date: r.dueDate, status: r.partlyPaid ? 'partial' : 'unpaid', amount_paid: r.partlyPaid ? '1' : '0' }, today).bucket,
-      partial: r.partlyPaid,
-    })),
-    ordinals,
-  )
+  const reminderUrl = makeReminderUrlBuilder(rows, data?.loans ?? [], today)
   const columns: ReportColumn<DueRow>[] = [
     ...baseColumns,
     { header: 'Reminder', render: (r) => (r.customerMobile ? <a className="no-print" href={reminderUrl(r.customerId)} target="_blank" rel="noreferrer">WhatsApp</a> : '—'), exportValue: () => '' },

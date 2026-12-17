@@ -7,6 +7,8 @@ export interface NavItem {
   icon: IconName
   /** Module the item is gated on for view access; omitted = any signed-in role. */
   module?: Module
+  /** Highlight only on this exact path (so /collections does not light up on /collections/calendar). */
+  exact?: boolean
 }
 export interface NavGroup { label: string; items: NavItem[] }
 
@@ -17,7 +19,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/customers', label: 'Customers', icon: 'users', module: 'customers' },
       { to: '/loans', label: 'Loans', icon: 'landmark', module: 'loans' },
-      { to: '/collections', label: 'Collections', icon: 'wallet', module: 'collections' },
+      { to: '/collections', label: 'Collections', icon: 'wallet', module: 'collections', exact: true },
+      { to: '/collections/calendar', label: 'Collection calendar', icon: 'calendarClock', module: 'collections' },
     ],
   },
   {
