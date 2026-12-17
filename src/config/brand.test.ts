@@ -23,8 +23,11 @@ describe('brand kit', () => {
     expect(C).toEqual({ marigold: '#F2A93B', terracotta: '#C4532D', plum: '#3A1230', cream: '#FFF6EA', tulsi: '#2F6B4F' })
     for (const [name, hex] of Object.entries(C)) expect(tokenHex(name), `--${name} in tokens.css`).toBe(hex.toUpperCase())
   })
+  it('the notification status-bar icon is referenced by the service worker', () => {
+    expect(readFileSync(resolve(root, 'public/sw.js'), 'utf8')).toContain('/brand/yavira-notification-badge.png')
+  })
   it('ships every logo file the interface references', () => {
-    for (const path of [...Object.values(BRAND.logo), '/brand/favicon-32.png']) expect(existsSync(resolve(root, 'public', path.slice(1))), path).toBe(true)
+    for (const path of [...Object.values(BRAND.logo), '/brand/favicon-32.png', '/brand/yavira-notification-badge.png']) expect(existsSync(resolve(root, 'public', path.slice(1))), path).toBe(true)
   })
   it('uses the brand typefaces', () => {
     expect(tokens).toContain("'Lexend'")

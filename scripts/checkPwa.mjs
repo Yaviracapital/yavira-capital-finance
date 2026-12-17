@@ -51,7 +51,7 @@ try {
   const shown = async () => {
     for (let i = 0; i < 40; i++) {
       const sw = ctx.serviceWorkers().find((w) => w.url().endsWith('/sw.js'))
-      if (sw) { const list = await sw.evaluate(async () => (await self.registration.getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, url: n.data && n.data.url, icon: n.icon }))).catch(() => []); if (list.length) return list }
+      if (sw) { const list = await sw.evaluate(async () => (await self.registration.getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, url: n.data && n.data.url, icon: n.icon, badge: n.badge }))).catch(() => []); if (list.length) return list }
       await finder.waitForTimeout(250)
     }
     return []
@@ -59,6 +59,8 @@ try {
   await push({ data: { title: 'Yavira Capital – Pending Collection Reminder', body: 'You have 2 pending collections.\nPending Amount: ₹3,000\nTap to view pending collection tasks.', url: '/collections/pending', tag: 'yavira-pending-collections' }, from: '1', fcmMessageId: 'm1' })
   const first = await shown()
   check('With the app closed, a push message shows the reminder notification (title, amount text, icon)', first.length === 1 && first[0].title === 'Yavira Capital – Pending Collection Reminder' && first[0].body.includes('You have 2 pending collections.') && first[0].body.includes('₹3,000') && first[0].icon.endsWith('/brand/yavira-symbol-192.png'), JSON.stringify(first))
+  const badgeInfo = await ctx.request.get(first[0]?.badge ?? BASE).then(async (r) => ({ ok: r.ok(), type: r.headers()['content-type'] }))
+  check('The status-bar icon is the one-colour Yavira symbol, served as an image', !!first[0]?.badge?.endsWith('/brand/yavira-notification-badge.png') && badgeInfo.ok && badgeInfo.type === 'image/png', JSON.stringify([first[0]?.badge, badgeInfo]))
   check('Tapping it is set to open the pending-collections screen', first[0]?.url === '/collections/pending', JSON.stringify(first))
   await push({ data: { title: 'Yavira Capital – Pending Collection Reminder', body: 'You have 1 pending collection.', url: '/collections/pending', tag: 'yavira-pending-collections' } })
   await finder.waitForTimeout(1200)
