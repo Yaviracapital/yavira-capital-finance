@@ -65,7 +65,7 @@ describe('deny-by-default: collections that do not exist in Yavira stay closed',
     await seedDoc('counters/loan_code', { value: 5 })
     for (const user of ['admin1', 'manager1', 'staff1']) {
       const db = await dbAs(user)
-      for (const name of ['counters', 'partners', 'partner_capital_transactions', 'investment_partners', 'consolidations', 'some_new_collection']) {
+      for (const name of ['counters', 'partners', 'partner_capital_transactions', 'investment_partners', 'consolidations', 'device_tokens', 'notification_prefs', 'notification_log', 'reminder_runs', 'some_new_collection']) {
         expect(await outcome(getDocs(collection(db, name)))).toBe('denied')
         expect(await outcome(addDoc(collection(db, name), { x: 1 }))).toBe('denied')
       }

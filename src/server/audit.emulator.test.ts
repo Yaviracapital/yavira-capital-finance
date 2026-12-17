@@ -8,7 +8,7 @@ import type { ServerContext } from './core'
 import type { AuditLogRow } from '../types/database.types'
 
 const clock = new Date('2027-02-10T06:00:00Z')
-const ctx = (): ServerContext => ({ db: getFirestore(adminApp()), auth: adminAuthForTests(), now: () => clock })
+const ctx = (): ServerContext => ({ db: getFirestore(adminApp()), auth: adminAuthForTests(), now: () => clock, push: { send: async (m) => m.tokens.map((token) => ({ token, ok: true })) } })
 let n = 0
 const rid = () => `req-${Date.now()}-${n++}-abcdef`
 let admin: string
@@ -77,9 +77,16 @@ describe('every state-changing command writes an audit entry', () => {
     await run('resetUserPassword', 'profiles', { userId: created.profile.id })
     await run('deleteUser', 'profiles', { userId: created.profile.id })
 
+    // reminders: settings change, a manual reminder run, and stopping / resuming reminders for one collection task
+    await run('updateReminderSettings', 'settings', { enabled: true, startTime: '08:30', endTime: '19:00', intervalMinutes: 30, notifyManager: true, notifyStaff: true, notifyAdmin: false })
+    const dueInst = (await ctx().db.collection('loan_installments').limit(1).get()).docs[0].id
+    await run('markTaskHandled', 'reminder_tasks', { installmentId: dueInst, reason: 'settled outside the system' })
+    await run('reopenTask', 'reminder_tasks', { installmentId: dueInst, reason: 'it was not settled' })
+    await run('runReminderCheckNow', 'notifications', {})
     // Guard: a new command added to the router MUST be added above, or this fails.
     // Read-only / telemetry commands change no business record, so they are the only ones allowed to leave no audit entry (backups audit once, when they begin).
-    const NO_AUDIT = ['reportClientError', 'listClientErrors']
+    const NO_AUDIT = ['reportClientError', 'listClientErrors', 'listNotificationHistory', 'myNotificationState', // read-only
+      'registerDevice', 'removeDevice', 'setMyReminderPreference', 'sendTestNotification'] // personal device/preference housekeeping, recorded on the device / notification_log records themselves
     await run('exportCollectionPage', 'backup', { collection: 'profiles', begin: true })
     expect([...Object.keys(covered), ...NO_AUDIT].sort()).toEqual(Object.keys(COMMANDS).sort())
   })

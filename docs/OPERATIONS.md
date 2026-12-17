@@ -65,3 +65,7 @@ To check the offline behaviour after a change: `npm run build && npm run check:p
 ## 8. Moving existing data in
 
 See [IMPORT.md](IMPORT.md): customers and running loans from a CSV, with a preview of every row before anything is saved.
+
+## 9. Collection reminders
+
+See [REMINDERS.md](REMINDERS.md): hourly push reminders for pending collections, their settings, the one-time setup (web push key, Blaze plan, `npm run deploy:functions`) and the on-phone check.

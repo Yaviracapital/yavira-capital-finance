@@ -13,13 +13,14 @@ export interface NavItem {
 export interface NavGroup { label: string; items: NavItem[] }
 
 export const NAV_GROUPS: NavGroup[] = [
-  { label: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: 'grid' }] },
+  { label: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: 'grid' }, { to: '/notifications', label: 'Notifications', icon: 'bell' }] },
   {
     label: 'Lending',
     items: [
       { to: '/customers', label: 'Customers', icon: 'users', module: 'customers' },
       { to: '/loans', label: 'Loans', icon: 'landmark', module: 'loans' },
       { to: '/collections', label: 'Collections', icon: 'wallet', module: 'collections', exact: true },
+      { to: '/collections/pending', label: 'Pending collections', icon: 'alert', module: 'collections' },
       { to: '/collections/calendar', label: 'Collection calendar', icon: 'calendarClock', module: 'collections' },
       { to: '/receipts', label: 'Receipts', icon: 'receipt', module: 'receipts' },
     ],

@@ -124,7 +124,7 @@ async function fullBackupAsAdminRestored() {
   const collections: Record<string, { id: string; data: Record<string, unknown> }[]> = {}
   for (const name of BACKUP_COLLECTIONS) {
     const snap = await ctx().db.collection(name).get()
-    collections[name] = snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> })).sort((a, b) => a.id.localeCompare(b.id))
+    collections[name] = snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) // byte order, like Firestore's document-id order (localeCompare made this test flaky with random user ids)
   }
   return { collections }
 }

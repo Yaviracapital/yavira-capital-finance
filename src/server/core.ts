@@ -7,6 +7,7 @@ import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import type { UserRole, ProfileRow, AuditAction } from '../types/database.types'
 import { BUSINESS } from '../config/business'
 import { toMoney } from '../engine/financialEngine'
+import type { PushSender } from './push'
 
 export class CommandError extends Error {
   status: number
@@ -22,6 +23,8 @@ export interface ServerContext {
   auth?: Auth
   /** Injectable clock so tests are deterministic. */
   now: () => Date
+  /** Sends push notifications (Firebase Cloud Messaging). Absent in tests that do not need it; the reminder commands say so plainly when it is missing. */
+  push?: PushSender
 }
 
 export interface Actor {

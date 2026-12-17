@@ -51,6 +51,8 @@ service cloud.firestore {
     match /expense_categories/{id} { allow read: if isStaffOrAbove(); allow write: if false; }
     match /expenses/{id}           { allow read: if isStaffOrAbove(); allow write: if false; }
     match /settings/{key}          { allow read: if isStaffOrAbove(); allow write: if false; }
+    // Per-installment reminder tracking (count, last reminded, "handled" flag): shown on the pending-collections screen. Devices, preferences and delivery logs stay server-only.
+    match /reminder_tasks/{id}     { allow read: if isStaffOrAbove(); allow write: if false; }
     // Capital, history and audit are Manager-or-above (Staff has no capital or audit access, decision E-1).
     match /capital_pools/{id}        { allow read: if isManagerOrAbove(); allow write: if false; }
     match /capital_transactions/{id} { allow read: if isManagerOrAbove(); allow write: if false; }

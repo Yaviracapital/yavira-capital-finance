@@ -6,6 +6,8 @@
 import { cert, getApps, initializeApp, type App } from 'firebase-admin/app'
 import { getAuth, type Auth } from 'firebase-admin/auth'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { getMessaging } from 'firebase-admin/messaging'
+import { createFcmSender, type PushSender } from './push'
 
 function loadApp(): App {
   const existing = getApps()[0]
@@ -24,7 +26,7 @@ function loadApp(): App {
   return initializeApp({ credential: cert(serviceAccount) })
 }
 
-export function getAdmin(): { db: Firestore; auth: Auth } {
+export function getAdmin(): { db: Firestore; auth: Auth; push: PushSender } {
   const app = loadApp()
-  return { db: getFirestore(app), auth: getAuth(app) }
+  return { db: getFirestore(app), auth: getAuth(app), push: createFcmSender(getMessaging(app)) }
 }

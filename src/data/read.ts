@@ -1,8 +1,9 @@
 // Read-only Firestore queries (allowed to browsers by role in firestore.rules). All filter archived records.
 // Single-field filters only, so no composite indexes are needed; sorting is done in memory.
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
+import { collection, doc, documentId, getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import { getDb } from '../lib/firebaseClient'
-import type { BusinessProfileRow, ScheduleRevisionRow, AuditLogRow, ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
+import { DEFAULT_REMINDER_SETTINGS, type ReminderSettings } from '../domain/reminders'
+import type { ReminderSettingsRow, ReminderTaskRow, BusinessProfileRow, ScheduleRevisionRow, AuditLogRow, ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
 
 const live = <T extends { deleted_at?: string | null }>(rows: T[]) => rows.filter((r) => !r.deleted_at)
 const withId = <T>(d: { id: string; data: () => unknown }) => ({ id: d.id, ...(d.data() as object) }) as T
@@ -152,4 +153,23 @@ export async function listRevisions(loanId: string): Promise<ScheduleRevisionRow
 export async function getBusinessProfile(): Promise<BusinessProfileRow | undefined> {
   const snap = await getDoc(doc(getDb(), 'settings', 'business'))
   return snap.exists() ? withId<BusinessProfileRow>(snap) : undefined
+}
+
+/** The owner's reminder schedule (defaults until it has been saved). */
+export async function getReminderSettings(): Promise<ReminderSettings> {
+  const snap = await getDoc(doc(getDb(), 'settings', 'reminders'))
+  if (!snap.exists()) return DEFAULT_REMINDER_SETTINGS
+  const r = snap.data() as Partial<ReminderSettingsRow>
+  const d = DEFAULT_REMINDER_SETTINGS
+  return { enabled: r.enabled ?? d.enabled, startTime: r.start_time ?? d.startTime, endTime: r.end_time ?? d.endTime, intervalMinutes: r.interval_minutes ?? d.intervalMinutes, notifyManager: r.notify_manager ?? d.notifyManager, notifyStaff: r.notify_staff ?? d.notifyStaff, notifyAdmin: r.notify_admin ?? d.notifyAdmin }
+}
+
+/** Reminder tracking (how many reminders, last one, handled flag) for the given installments; installments never reminded have no record. */
+export async function listReminderTasks(installmentIds: string[]): Promise<Map<string, ReminderTaskRow>> {
+  const out = new Map<string, ReminderTaskRow>()
+  for (let i = 0; i < installmentIds.length; i += 30) {
+    const snap = await getDocs(query(collection(getDb(), 'reminder_tasks'), where(documentId(), 'in', installmentIds.slice(i, i + 30))))
+    snap.docs.forEach((d) => out.set(d.id, d.data() as ReminderTaskRow))
+  }
+  return out
 }

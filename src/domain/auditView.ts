@@ -69,10 +69,14 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
       return { title: `Changed the minimum cash reserve to ${money(n, 'minimum_reserve')}`.trim(), link: null }
     case 'imports':
       return { title: n && n.kind === 'loans' ? `Imported ${n.created} running loan${n.created === 1 ? '' : 's'} (${Array.isArray(n.codes) && n.codes.length ? `${n.codes[0]}${n.codes.length > 1 ? ` to ${n.codes[n.codes.length - 1]}` : ''}` : 'none'})` : `Imported ${n?.created ?? 0} customer${n?.created === 1 ? '' : 's'}`, link: n && n.kind === 'loans' ? '/loans' : '/customers' }
+    case 'reminder_tasks':
+      return { title: n && n.handled === true ? `Stopped reminders for installment ${n.installment_number ?? ''} (${n.reason ?? 'no reason'})`.replace(/\s+/g, ' ') : 'Resumed reminders for a collection task', link: '/collections/pending' }
+    case 'notifications':
+      return { title: `Ran the collection reminder check by hand (${n?.sent ?? 0} sent)`, link: '/notifications' }
     case 'backup':
       return { title: 'Downloaded a full data backup', link: '/settings' }
     case 'settings':
-      return { title: 'Changed the business details printed on receipts', link: '/settings' }
+      return id === 'reminders' ? { title: 'Changed the collection reminder settings', link: '/notifications' } : { title: 'Changed the business details printed on receipts', link: '/settings' }
     case 'profiles': {
       const who = pick(n ?? o, 'full_name') ? `${pick(n ?? o, 'full_name')} (${pick(n ?? o, 'username') ?? ''})` : 'a user'
       if (n && n.password_reset === true) return { title: 'Reset a user\'s password', link: id ? `/users/${id}` : null }

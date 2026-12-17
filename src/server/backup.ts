@@ -5,10 +5,11 @@ import { FieldPath } from 'firebase-admin/firestore'
 import { asObject, auditId, requireRole, str, writeAudit, type Actor, type ServerContext } from './core'
 import { CommandError } from './core'
 
-/** Every collection the system owns. A new collection must be added here AND covered by the test that compares this list with the rules. */
+/** Every collection the system owns. A new collection must be added here AND covered by the test that compares this list with the rules.
+ *  Push device tokens and the notification logs are left out on purpose: tokens are credentials that re-register themselves, and the logs are regenerable. */
 export const BACKUP_COLLECTIONS = [
   'profiles', 'customers', 'loans', 'loan_installments', 'schedule_revisions', 'loan_consolidations', 'collections', 'receipts',
-  'expense_categories', 'expenses', 'capital_pools', 'capital_transactions', 'audit_logs', 'settings', 'counters', 'client_errors',
+  'expense_categories', 'expenses', 'capital_pools', 'capital_transactions', 'audit_logs', 'settings', 'counters', 'client_errors', 'reminder_tasks', 'notification_prefs',
 ] as const
 const PAGE = 400
 

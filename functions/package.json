@@ -1,0 +1,11 @@
+{
+  "name": "yavira-functions",
+  "private": true,
+  "description": "Scheduled Cloud Functions for Yavira Capital (bundled from ../src by scripts/buildFunctions.mjs; do not edit lib/).",
+  "main": "lib/index.js",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "firebase-admin": "^13.10.0",
+    "firebase-functions": "^7.4.1"
+  }
+}

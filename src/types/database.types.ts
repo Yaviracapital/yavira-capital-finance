@@ -357,3 +357,97 @@ export interface ClientErrorRow {
   first_seen: string
   last_seen: string
 }
+
+// ---------------------------------------------------------------------------------------
+// Pending-collection reminders (push notifications). All of these are server-only collections (no browser access except where stated).
+// ---------------------------------------------------------------------------------------
+/** One phone / browser that can receive push notifications. `settings/reminders` and `reminder_tasks` are readable by signed-in staff; the rest is server-only. */
+export interface DeviceTokenRow {
+  id: string // sha-256 of the token (so the same device is never stored twice)
+  user_id: string
+  token: string
+  label: string
+  active: boolean
+  created_at: string
+  last_seen_at: string
+  last_success_at: string | null
+  last_error: string | null
+}
+
+/** A person's own choice. No document = opted in (they still need a registered device to receive anything). */
+export interface NotificationPrefRow {
+  user_id: string
+  hourly_reminders: boolean
+  updated_at: string
+  last_test_at?: string
+}
+
+/** `settings/reminders`: the owner's schedule for the reminders. */
+export interface ReminderSettingsRow {
+  enabled: boolean
+  start_time: string
+  end_time: string
+  interval_minutes: number
+  notify_manager: boolean
+  notify_staff: boolean
+  notify_admin: boolean
+  updated_at: string
+  updated_by: string | null
+}
+
+/** One per installment ("collection task"), created the first time it is reminded or marked handled. Doc id == the installment id. */
+export interface ReminderTaskRow {
+  loan_id: string
+  installment_number: number
+  first_reminded_at: string | null
+  last_reminded_at: string | null
+  last_slot_key: string | null
+  reminder_count: number
+  /** Reminders stopped by hand (Manager/DB_Admin, with a reason). The installment and the money are not touched. */
+  handled: boolean
+  handled_at: string | null
+  handled_by: string | null
+  handled_reason: string | null
+  reopened_at: string | null
+  reopened_by: string | null
+}
+
+export type NotificationStatus = 'sending' | 'sent' | 'failed'
+/** One notification to one person (all of their devices). Doc id is deterministic per person and reminder slot, which is what prevents duplicates. */
+export interface NotificationLogRow {
+  kind: 'reminder' | 'test'
+  slot_key: string | null
+  user_id: string
+  user_name: string
+  role: UserRole
+  status: NotificationStatus
+  attempts: number
+  task_count: number
+  overdue_count: number
+  pending_amount: string
+  task_ids: string[]
+  devices: number
+  devices_ok: number
+  devices_failed: number
+  tokens_removed: number
+  error: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+/** One reminder slot's processing record (doc id = slot key, e.g. 2027-02-10_03). */
+export interface ReminderRunRow {
+  slot_key: string
+  date: string
+  slot_index: number
+  status: 'running' | 'done' | 'partial' | 'failed'
+  trigger: 'schedule' | 'manual'
+  tasks: number
+  recipients: number
+  sent: number
+  failed: number
+  skipped: number
+  error: string | null
+  started_at: string
+  finished_at: string | null
+}

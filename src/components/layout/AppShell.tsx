@@ -7,6 +7,7 @@ import { can } from '../../auth/roles'
 import { Icon } from '../ui/Icon'
 import { Loading } from '../ui'
 import { ErrorBoundary } from '../ErrorBoundary'
+import { refreshPushRegistration } from '../../lib/pushClient'
 import { canInstall, promptInstall, subscribeInstall } from '../../lib/installPrompt'
 import { Breadcrumbs, crumbsFor } from './Breadcrumbs'
 import { BOTTOM_NAV_PATHS, NAV_GROUPS } from './navConfig'
@@ -25,6 +26,7 @@ export function AppShell() {
   const installable = useSyncExternalStore(subscribeInstall, canInstall)
 
   useEffect(() => { setNavOpen(false); setMenuOpen(false) }, [pathname])
+  useEffect(() => { void refreshPushRegistration() }, []) // keeps this device's notification token current; never prompts
   useEffect(() => {
     if (!menuOpen) return
     const onDown = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false) }

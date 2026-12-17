@@ -172,3 +172,5 @@ ol.steps { margin: 0 0 1rem; padding-left: 1.2rem; color: var(--text-2); font-si
 ol.steps li { margin-bottom: 0.3rem; }
 .check-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.8rem; font-weight: 600; }
 .alert a { text-decoration: underline; }
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.plain legend { padding: 0; font-weight: 700; color: var(--plum); font-size: 0.85rem; }
