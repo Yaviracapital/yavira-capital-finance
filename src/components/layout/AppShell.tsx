@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BRAND } from '../../config/brand'
 import { isTestSystem } from '../../config/env'
@@ -7,6 +7,7 @@ import { can } from '../../auth/roles'
 import { Icon } from '../ui/Icon'
 import { Loading } from '../ui'
 import { ErrorBoundary } from '../ErrorBoundary'
+import { canInstall, promptInstall, subscribeInstall } from '../../lib/installPrompt'
 import { Breadcrumbs, crumbsFor } from './Breadcrumbs'
 import { BOTTOM_NAV_PATHS, NAV_GROUPS } from './navConfig'
 
@@ -21,6 +22,7 @@ export function AppShell() {
   const [navOpen, setNavOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const installable = useSyncExternalStore(subscribeInstall, canInstall)
 
   useEffect(() => { setNavOpen(false); setMenuOpen(false) }, [pathname])
   useEffect(() => {
@@ -82,6 +84,7 @@ export function AppShell() {
             {menuOpen && (
               <div className="account-menu" role="menu">
                 <div className="account-menu-head"><span className="avatar">{initials(name)}</span><div><strong>{name}</strong><span>{currentUser?.username} · {ROLE_LABEL[role ?? ''] ?? role}</span></div></div>
+                {installable && <button type="button" role="menuitem" className="menu-item" onClick={() => void promptInstall()}><Icon name="download" size={16} />Install app</button>}
                 <button type="button" role="menuitem" className="menu-item" onClick={() => void logout()}><Icon name="logout" size={16} />Sign out</button>
               </div>
             )}
