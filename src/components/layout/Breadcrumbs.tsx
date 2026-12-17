@@ -10,6 +10,7 @@ const SEGMENTS: Record<string, string> = {
   'cash-ledger': 'Cash ledger',
   calendar: 'Calendar',
   pending: 'Pending collections',
+  'calendar-sync': 'Google Calendar',
   consolidate: 'Consolidate / top up',
   'audit-logs': 'Audit log',
   'collection-summary': 'Collection summary',

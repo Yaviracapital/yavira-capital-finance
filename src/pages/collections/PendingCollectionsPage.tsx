@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { can } from '../../auth/roles'
 import { useAuth } from '../../auth/AuthContext'
 import { getReminderSettings, listCustomers, listLoans, listOpenInstallments, listReminderTasks } from '../../data/read'
@@ -25,6 +25,7 @@ export function PendingCollectionsPage() {
   const [q, setQ] = useState('')
   const [paying, setPaying] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const focusTask = useSearchParams()[0].get('task') // from a calendar event or notification link: scroll to and highlight this task
 
   const { data, error, loading, reload } = useAsyncData(async () => {
     const [installments, loans, customers, settings] = await Promise.all([listOpenInstallments(), listLoans(), listCustomers(), getReminderSettings()])
@@ -87,7 +88,7 @@ export function PendingCollectionsPage() {
                     const tr = track(t)
                     const b = BADGE[t.status]
                     return (
-                      <tr key={t.id} className={t.status === 'overdue' ? 'row-late' : undefined}>
+                      <tr key={t.id} id={`task-${t.id}`} ref={t.id === focusTask ? (el) => el?.scrollIntoView({ block: 'center' }) : undefined} className={`${t.status === 'overdue' ? 'row-late' : ''}${t.id === focusTask ? ' row-focus' : ''}`.trim() || undefined} aria-current={t.id === focusTask ? 'true' : undefined}>
                         <td><Link to={`/customers/${t.customerId}`}>{t.customerName}</Link><div className="muted small">{t.customerMobile}</div></td>
                         <td title={`Task id ${t.id}`}><Link to={`/loans/${t.loanId}`}>{t.code}</Link><div className="muted small">Installment {t.installmentNumber}</div></td>
                         <td>{formatDateDMY(t.dueDate)}{t.daysOverdue > 0 && <div className="muted small">{t.daysOverdue} day{t.daysOverdue === 1 ? '' : 's'} late</div>}</td>

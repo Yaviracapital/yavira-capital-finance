@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
+import { startFakeGoogle } from './lib/fakeGoogle.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require('playwright')
@@ -23,8 +24,10 @@ async function seed(username, role, extra = {}) {
 }
 await seed('admin', 'DB_Admin'); await seed('manager', 'Manager'); await seed('staff', 'Staff', { must_change_password: true })
 
+// A stand-in for Google (OAuth + Calendar API) so the whole Connect Google Calendar flow can be driven in the browser.
+const google = await startFakeGoogle()
 const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
-  env: { ...process.env, VITE_FIREBASE_API_KEY: 'smoke', VITE_FIREBASE_AUTH_DOMAIN: 'demo-yavira-capital.firebaseapp.com', VITE_FIREBASE_PROJECT_ID: 'demo-yavira-capital', VITE_FIREBASE_APP_ID: '1:0:web:0', VITE_USE_FIREBASE_EMULATOR: 'true' },
+  env: { ...process.env, GOOGLE_OAUTH_CLIENT_ID: google.clientId, GOOGLE_OAUTH_CLIENT_SECRET: google.clientSecret, CALENDAR_SECRET: Buffer.alloc(32, 5).toString('base64'), GOOGLE_TEST_BASE: google.base, APP_URL: BASE, VITE_FIREBASE_API_KEY: 'smoke', VITE_FIREBASE_AUTH_DOMAIN: 'demo-yavira-capital.firebaseapp.com', VITE_FIREBASE_PROJECT_ID: 'demo-yavira-capital', VITE_FIREBASE_APP_ID: '1:0:web:0', VITE_USE_FIREBASE_EMULATOR: 'true' },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 let serverLog = ''
@@ -715,8 +718,53 @@ try {
   check('The delivery history shows the runs and the notifications sent', (await a.locator('section[aria-label="Notifications sent"]').count()) === 1)
   await shoot(a, 'notifications-history')
 
+  // 24. Google Calendar: connect your own account (fake Google), events appear, preferences, disconnect
+  await m.goto(`${BASE}/calendar-sync`)
+  await m.waitForSelector('section[aria-label="Google Calendar connection"]')
+  check('Before connecting, the page says so and offers Connect Google Calendar', (await m.textContent('main')).includes('Not connected') && (await m.locator('button:has-text("Connect Google Calendar")').isEnabled()))
+  google.loginAs(null)
+  await m.click('button:has-text("Connect Google Calendar")')
+  await m.waitForSelector('text=Google sign-in was cancelled')
+  check('Cancelling on the Google screen connects nothing and says so', (await db.collection('calendar_connections').get()).size === 0)
+  google.loginAs('manager.person@gmail.test')
+  await m.click('button:has-text("Connect Google Calendar")')
+  await m.waitForSelector('text=/Connected\\. Calendar updated: \\d+ added/')
+  check('Connecting sends the person to Google and back, then fills the calendar straight away', (await m.textContent('section[aria-label="Google Calendar connection"]')).includes('Connected as manager.person@gmail.test'))
+  const gEvents = google.events('manager.person@gmail.test')
+  const remEvent = gEvents.find((e) => e.description?.includes('LOAN-REM'))
+  check('Each open collection task is an event in the person\'s Google Calendar with the agreed title, customer, loan, amount and a link', gEvents.length >= 4 && gEvents.every((e) => e.summary === 'Yavira Capital – Customer Collection Due') && !!remEvent && remEvent.description.includes('Customer: Reminder Customer') && remEvent.description.includes('Loan reference: LOAN-REM') && remEvent.description.includes('Collection task ID: loan_rem_') && remEvent.description.includes('/collections/pending?task=loan_rem_'), JSON.stringify(gEvents.map((e) => e.summary)))
+  check('Events are in India time, private, invite nobody and carry no phone number', gEvents.every((e) => e.start.timeZone === 'Asia/Kolkata' && e.visibility === 'private' && !e.attendees && !JSON.stringify(e).includes('9000000099') && !JSON.stringify(e).includes('9876543210')))
+  const connDoc = (await db.collection('calendar_connections').get()).docs[0].data()
+  const pageText = await m.content()
+  check('The refresh token is stored encrypted and appears nowhere in the page the browser received', connDoc.refresh_token_enc.startsWith('v1.') && !pageText.includes(google.refreshTokenFor('manager.person@gmail.test')) && !pageText.includes('refresh_token'))
+  check('The page shows the last successful sync and a history row', (await m.textContent('main')).includes('Last successful sync') && (await m.locator('table[aria-label="Calendar sync history"] tbody tr').count()) >= 1)
+  await shoot(m, 'calendar-sync')
+  await m.selectOption('#reminder', { label: 'No reminder' })
+  await m.waitForSelector('text=Reminder saved')
+  await m.click('button:has-text("Sync now")')
+  await m.waitForSelector('text=/Calendar updated: \\d+ updated/')
+  check('Changing the reminder preference updates the existing events (no new ones)', google.events('manager.person@gmail.test').length === gEvents.length && google.events('manager.person@gmail.test').every((e) => e.reminders.overrides.length === 0))
+  await s2.goto(`${BASE}/calendar-sync`)
+  await s2.waitForSelector('section[aria-label="Google Calendar connection"]')
+  check('A different person (Staff) sees their own, not-connected state and no administrator settings', (await s2.textContent('main')).includes('Not connected') && (await s2.locator('form[aria-label="Calendar settings"]').count()) === 0)
+  await a.goto(`${BASE}/calendar-sync`)
+  await a.waitForSelector('form[aria-label="Calendar settings"]')
+  await a.waitForSelector('table[aria-label="Connected calendars"] tr:has-text("manager.person@gmail.test")')
+  check('The administrator sees the calendar settings and who is connected, without any token', (await a.textContent('main')).includes('manager user') && !(await a.content()).includes('refresh_token'))
+  await a.fill('#lookahead', '14'); await a.selectOption('#policy', 'delete'); await a.click('button:has-text("Save calendar settings")')
+  await a.waitForSelector('text=Saved. The next sync applies it.')
+  check('The administrator\'s calendar settings are saved and audited', (await db.collection('settings').doc('calendar').get()).data().lookahead_days === 14 && (await db.collection('audit_logs').where('record_id', '==', 'calendar').get()).size === 1)
+  await a.goto(`${BASE}/collections/pending?task=loan_rem_1`)
+  await a.waitForSelector('tr[aria-current="true"]')
+  check('The link inside a calendar event opens the pending task and highlights it', (await a.locator('tr[aria-current="true"]').textContent()).includes('LOAN-REM-01'))
+  await m.click('button:has-text("Disconnect Google Calendar")')
+  await m.waitForSelector('.modal')
+  await m.click('.modal button:has-text("Disconnect")')
+  await m.waitForSelector('text=/Disconnected\\. \\d+ events? removed/')
+  check('Disconnecting removes the Yavira events from the calendar, revokes Google access and forgets the connection', google.events('manager.person@gmail.test').length === 0 && google.state.revokeCalls === 1 && (await db.collection('calendar_connections').get()).size === 0 && (await m.textContent('main')).includes('Not connected'))
+
   // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
-  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/reports/ageing', '/reports/efficiency', '/reports/collectors', '/reports/forecast', '/users', '/users/new', '/audit-logs', '/import', '/settings', '/collections/pending', '/notifications']
+  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/reports/ageing', '/reports/efficiency', '/reports/collectors', '/reports/forecast', '/users', '/users/new', '/audit-logs', '/import', '/settings', '/collections/pending', '/notifications', '/calendar-sync']
   const STAFF_DENIED = new Set(['/reports/collectors', '/reports/forecast', '/customers/new', '/loans/new', '/loans/consolidate', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/import', '/settings'])
   const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings' && r !== '/import' && r !== '/loans/consolidate'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
   const problems = []
@@ -736,7 +784,7 @@ try {
       if (/Missing or insufficient permissions|Something went wrong|undefined|NaN/.test(body)) problems.push(`${roleName} ${route}: error/garbage text on page`)
     }
     const navLabels = await page.locator('nav[aria-label="Main"] .nav-label').allTextContents()
-    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Notifications', 'Customers', 'Loans', 'Collections', 'Pending collections', 'Collection calendar', 'Receipts', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Notifications', 'Customers', 'Loans', 'Collections', 'Pending collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Notifications', 'Customers', 'Loans', 'Collections', 'Pending collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Import data', 'Settings']
+    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Notifications', 'Google Calendar', 'Customers', 'Loans', 'Collections', 'Pending collections', 'Collection calendar', 'Receipts', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Notifications', 'Google Calendar', 'Customers', 'Loans', 'Collections', 'Pending collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Notifications', 'Google Calendar', 'Customers', 'Loans', 'Collections', 'Pending collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Import data', 'Settings']
     if (JSON.stringify(navLabels) !== JSON.stringify(expectNav)) problems.push(`${roleName} sidebar shows ${navLabels.join(', ')}`)
     if (roleName === 'DB_Admin') {
       for (const w of [820, 390]) {
@@ -812,6 +860,7 @@ try {
 } finally {
   await browser?.close()
   vite.kill()
+  await google.close()
 }
 const failed = results.filter((r) => !r.ok)
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`)

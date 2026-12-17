@@ -8,6 +8,7 @@ import type { UserRole, ProfileRow, AuditAction } from '../types/database.types'
 import { BUSINESS } from '../config/business'
 import { toMoney } from '../engine/financialEngine'
 import type { PushSender } from './push'
+import type { CalendarDeps } from './calendarDeps'
 
 export class CommandError extends Error {
   status: number
@@ -25,6 +26,8 @@ export interface ServerContext {
   now: () => Date
   /** Sends push notifications (Firebase Cloud Messaging). Absent in tests that do not need it; the reminder commands say so plainly when it is missing. */
   push?: PushSender
+  /** Google Calendar link (client, keys). Absent until the owner has created the Google OAuth client; the calendar commands then say so plainly. */
+  calendar?: CalendarDeps | null
 }
 
 export interface Actor {

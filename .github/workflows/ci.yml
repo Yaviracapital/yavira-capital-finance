@@ -14,10 +14,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: API bundle is up to date
+      - name: API bundles are up to date
         run: |
           npm run build:api
-          git diff --exit-code api/command.js
+          git diff --exit-code api/
       - name: Cloud Function bundle builds
         run: npm run build:functions
       - run: npm run build
