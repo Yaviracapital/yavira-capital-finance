@@ -54,3 +54,10 @@ Use it to try risky changes, train staff, and rehearse restores without touching
 | A wrong entry was made | Use the app's own reversals (reverse payment, reverse ledger entry, undo consolidation, correct schedule); they keep the history. |
 | Many records look wrong | Do not edit by hand. Take a backup now, then use point-in-time recovery to a time before the problem (or ask the developer to restore a backup into a practice system first to compare). |
 | Suspected unauthorised access | Disable the account in Users, reset passwords of Managers/Admins, rotate the service-account key (section 5), review Audit log by person and date. |
+
+## 7. Installing the app on a phone
+* **Android (Chrome):** open the site, sign in, tap the account menu (top right) -> **Install app**, or Chrome menu -> *Install app*.
+* **iPhone (Safari):** open the site, tap Share -> **Add to Home Screen**.
+The app opens full screen with the Yavira icon, and shortcuts for the Collection calendar and Receipts. It always shows live figures: with no
+connection it shows a short "You are offline" page instead of old numbers. Updates arrive on their own the next time the app opens.
+To check the offline behaviour after a change: `npm run build && npm run check:pwa`.

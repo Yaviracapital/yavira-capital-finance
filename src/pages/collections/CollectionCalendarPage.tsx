@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { QuickPayment } from './QuickPayment'
 import { listCustomers, listInstallmentsDueBetween, listLoans } from '../../data/read'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { useAuth } from '../../auth/AuthContext'
@@ -26,7 +28,7 @@ export function CollectionCalendarPage() {
   const today = todayInBusinessZone()
   const [params, setParams] = useSearchParams()
   const month = validMonth(params.get('month')) ?? today.slice(0, 7)
-  const { data, error, loading } = useAsyncData(async () => {
+  const { data, error, loading, reload } = useAsyncData(async () => {
     const { from, to } = monthBounds(month)
     const [installments, loans, customers] = await Promise.all([listInstallmentsDueBetween(from, to), listLoans(), listCustomers()])
     return { model: buildCalendarModel(month, installments, loans, customers, today), loans }
@@ -74,7 +76,7 @@ export function CollectionCalendarPage() {
               </div>
             </section>
 
-            {selected && <DayPanel date={selected} today={today} entries={entries} loans={data.loans} />}
+            {selected && <DayPanel date={selected} today={today} entries={entries} loans={data.loans} onChanged={reload} />}
           </div>
         </>
       )}
@@ -82,8 +84,9 @@ export function CollectionCalendarPage() {
   )
 }
 
-function DayPanel({ date, today, entries, loans }: { date: string; today: string; entries: CalendarEntry[]; loans: Parameters<typeof makeReminderUrlBuilder>[1] }) {
+function DayPanel({ date, today, entries, loans, onChanged }: { date: string; today: string; entries: CalendarEntry[]; loans: Parameters<typeof makeReminderUrlBuilder>[1]; onChanged: () => void }) {
   const { role } = useAuth()
+  const [paying, setPaying] = useState<CalendarEntry | null>(null)
   const totals = summarizeInstallments(entries.map((e) => e.installment), today)
   // The reminder lists only what is still owed that day, in the same wording as the Dues report.
   const unpaid: DueRow[] = entries.filter((e) => e.installment.status !== 'paid').map((e) => ({
@@ -126,7 +129,8 @@ function DayPanel({ date, today, entries, loans }: { date: string; today: string
                 {bucket !== 'collected' && (
                   <div className="cal-actions">
                     {e.customer?.mobile && can(role, 'collections', 'view') && <a className="btn btn-sm secondary" href={reminderUrl(e.loan.customer_id)} target="_blank" rel="noreferrer" aria-label={`Send WhatsApp reminder to ${e.customer.name}`}><Icon name="send" size={13} />WhatsApp</a>}
-                    {can(role, 'collections', 'create') && <Link className="btn btn-sm" to={`/loans/${e.loan.id}`}>Collect</Link>}
+                    {can(role, 'collections', 'create') && <button type="button" className="btn-sm" onClick={() => setPaying(e)}>Collect</button>}
+                    <Link className="btn btn-sm secondary" to={`/loans/${e.loan.id}`}>Open loan</Link>
                   </div>
                 )}
               </li>
@@ -134,6 +138,7 @@ function DayPanel({ date, today, entries, loans }: { date: string; today: string
           })}
         </ul>
       )}
+      {paying && <QuickPayment key={paying.installment.id} loan={paying.loan} installment={paying.installment} customer={paying.customer} onClose={() => setPaying(null)} onDone={() => { setPaying(null); onChanged() }} />}
     </section>
   )
 }

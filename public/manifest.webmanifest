@@ -1,0 +1,20 @@
+{
+  "name": "Yavira Capital Finance",
+  "short_name": "Yavira",
+  "description": "Loans, collections and cash for Yavira Capital.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFF6EA",
+  "theme_color": "#3A1230",
+  "icons": [
+    { "src": "/brand/yavira-symbol-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/yavira-symbol-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/yavira-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Collection calendar", "short_name": "Calendar", "url": "/collections/calendar", "icons": [{ "src": "/brand/yavira-symbol-192.png", "sizes": "192x192" }] },
+    { "name": "Receipts", "short_name": "Receipts", "url": "/receipts", "icons": [{ "src": "/brand/yavira-symbol-192.png", "sizes": "192x192" }] }
+  ]
+}

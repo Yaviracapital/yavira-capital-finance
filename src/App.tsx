@@ -23,6 +23,10 @@ const ReceiptsPage = lazy(() => import('./pages/receipts/ReceiptsPage').then((m)
 const LoanStatementPage = lazy(() => import('./pages/statements/LoanStatementPage').then((m) => ({ default: m.LoanStatementPage })))
 const CustomerStatementPage = lazy(() => import('./pages/statements/CustomerStatementPage').then((m) => ({ default: m.CustomerStatementPage })))
 const ConsolidatePage = lazy(() => import('./pages/loans/ConsolidatePage').then((m) => ({ default: m.ConsolidatePage })))
+const AgeingReportPage = lazy(() => import('./pages/reports/AgeingReportPage').then((m) => ({ default: m.AgeingReportPage })))
+const EfficiencyReportPage = lazy(() => import('./pages/reports/EfficiencyReportPage').then((m) => ({ default: m.EfficiencyReportPage })))
+const CollectorsReportPage = lazy(() => import('./pages/reports/CollectorsReportPage').then((m) => ({ default: m.CollectorsReportPage })))
+const ForecastReportPage = lazy(() => import('./pages/reports/ForecastReportPage').then((m) => ({ default: m.ForecastReportPage })))
 const CollectionsPage = lazy(() => import('./pages/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })))
 const ReceiptPage = lazy(() => import('./pages/receipts/ReceiptPage').then((m) => ({ default: m.ReceiptPage })))
 const ExpensesPage = lazy(() => import('./pages/expenses/ExpensesPage').then((m) => ({ default: m.ExpensesPage })))
@@ -73,6 +77,10 @@ export default function App() {
             <Route path="/users/new" element={<RequireRole module="users" action="create"><UserCreatePage /></RequireRole>} />
             <Route path="/users/:id" element={<RequireRole module="users" action="update"><UserEditPage /></RequireRole>} />
             <Route path="/reports" element={<RequireRole module="reports"><ReportsIndexPage /></RequireRole>} />
+            <Route path="/reports/ageing" element={<RequireRole module="reports"><AgeingReportPage /></RequireRole>} />
+            <Route path="/reports/efficiency" element={<RequireRole module="reports"><EfficiencyReportPage /></RequireRole>} />
+            <Route path="/reports/collectors" element={<RequireRole module="users"><CollectorsReportPage /></RequireRole>} />
+            <Route path="/reports/forecast" element={<RequireRole module="capitalLedger"><ForecastReportPage /></RequireRole>} />
             <Route path="/reports/collection-summary" element={<RequireRole module="reports"><CollectionSummaryPage /></RequireRole>} />
             <Route path="/reports/payments" element={<RequireRole module="reports"><PaymentsReportPage /></RequireRole>} />
             <Route path="/reports/dues" element={<RequireRole module="reports"><DuesReportPage /></RequireRole>} />
