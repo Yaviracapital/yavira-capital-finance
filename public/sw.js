@@ -47,7 +47,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, {
     body: note.body || data.body || '',
     icon: '/brand/yavira-symbol-192.png',
-    badge: '/brand/yavira-symbol-192.png',
+    badge: '/brand/yavira-notification-badge.png', // Android draws the status-bar icon from this image's shape only: it must be one colour on transparent
     tag: data.tag || 'yavira', // same tag: each hourly reminder replaces the previous one instead of piling up
     renotify: true, // ...but still alerts again
     data: { url: data.url || '/collections/pending' },
