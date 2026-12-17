@@ -21,6 +21,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/loans', label: 'Loans', icon: 'landmark', module: 'loans' },
       { to: '/collections', label: 'Collections', icon: 'wallet', module: 'collections', exact: true },
       { to: '/collections/calendar', label: 'Collection calendar', icon: 'calendarClock', module: 'collections' },
+      { to: '/receipts', label: 'Receipts', icon: 'receipt', module: 'receipts' },
     ],
   },
   {

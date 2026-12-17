@@ -143,3 +143,26 @@
   .cal-day { min-height: 54px; padding: 0.3rem; border-radius: 8px; } .cal-amt { display: none; } .cal-count { top: 0.25rem; right: 0.25rem; min-width: 16px; font-size: 0.6rem; line-height: 16px; }
   .cal-sums { grid-template-columns: 1fr; } .cal-sums > div { border-right: 0; border-bottom: 1px solid var(--line-soft); }
 }
+
+/* ---------- Statements ---------- */
+.print-only { display: none; }
+@media print { .screen-only { display: none !important; } .print-only { display: block !important; } }
+.statement-actions { margin-bottom: 1rem; }
+.statement { max-width: 980px; margin: 0 auto 1.5rem; padding: 0; overflow: hidden; }
+.statement-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1.2rem; padding: 1.3rem 1.6rem; background: linear-gradient(120deg, var(--plum-950), var(--plum-700)); color: #fff; }
+.statement-head .statement-business { margin: 0.7rem 0 0; color: var(--on-dark-2); font-size: 0.8rem; line-height: 1.5; }
+.statement-head .statement-business strong { color: #fff; }
+.statement-title { text-align: right; }
+.statement-title h1 { color: #fff; font-size: 1.25rem; font-family: var(--font-display); }
+.statement-title span { color: var(--on-dark-2); font-size: 0.8rem; }
+.statement-body { padding: 1.3rem 1.6rem 0.4rem; }
+.statement-body h2 { margin: 1.4rem 0 0.7rem; }
+.statement-parties { margin-bottom: 1.1rem; }
+.statement-foot { padding: 0.9rem 1.6rem; border-top: 1px dashed var(--line-strong); background: var(--surface-2); text-align: center; }
+@media (max-width: 640px) { .statement-head { flex-direction: column; } .statement-title { text-align: left; } .statement-body { padding: 1rem; } }
+@media print {
+  .statement { max-width: none; margin: 0; }
+  .statement-head { background: none !important; color: #000; border-bottom: 2px solid #000; }
+  .statement-head .statement-business, .statement-head .statement-business strong, .statement-title h1, .statement-title span { color: #000; }
+  .statement-head img { filter: none; }
+}

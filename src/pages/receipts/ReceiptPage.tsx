@@ -27,7 +27,7 @@ export function ReceiptPage() {
         <button type="button" className="secondary" onClick={() => setBlocked(!openWhatsAppShare(buildReceiptMessage({ receiptNumber: receipt.receipt_number, customerName: customer?.name ?? '', loanCode: loan?.loan_code ?? '', paymentDate: collection.payment_date, paymentAmount: collection.payment_amount, paymentMode: paymentModeLabel(collection.payment_mode), previousOutstanding: receipt.previous_outstanding, currentOutstanding: receipt.current_outstanding }), toWhatsAppPhone(customer?.mobile)))}>Send on WhatsApp</button></p>
       {blocked && <p role="alert" className="error no-print">Your browser blocked the WhatsApp window. Allow pop-ups for this site and try again.</p>}
       <article className="card receipt" aria-label={`Receipt ${receipt.receipt_number}`}>
-        <header><img src={BRAND.logo.onDark} alt={BRAND.appName} className="receipt-logo" /><h1>Payment Receipt</h1></header>
+        <header><img src={BRAND.logo.onDark} alt={BRAND.appName} className="receipt-logo screen-only" /><img src={BRAND.logo.onLight} alt={BRAND.appName} className="receipt-logo print-only" /><h1>Payment Receipt</h1></header>
         {profile && <p className="receipt-business"><strong>{profile.display_name}</strong>{profile.address && <><br />{profile.address}</>}{profile.phone && <><br />Phone: {profile.phone}</>}</p>}
         {collection.deleted_at && <p role="alert" className="error"><strong>REVERSED</strong> — this payment was reversed on {formatDateTimeDMY(collection.deleted_at)}.</p>}
         <dl className="kv">

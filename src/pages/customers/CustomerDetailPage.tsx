@@ -38,6 +38,7 @@ export function CustomerDetailPage() {
         subtitle={`${c.customer_code} · ${c.mobile}`}
         actions={<>
           {can(role, 'loans', 'create') && <Link className="btn" to={`/loans/new?customer=${c.id}`}>New loan</Link>}
+          <Link className="btn secondary" to={`/customers/${c.id}/statement`}>Statement</Link>
           {can(role, 'customers', 'update') && <Link className="btn secondary" to={`/customers/${c.id}/edit`}>Edit</Link>}
           {can(role, 'customers', 'delete') && <button type="button" className="secondary" onClick={() => void remove()}>Delete</button>}
         </>}

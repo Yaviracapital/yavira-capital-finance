@@ -19,6 +19,9 @@ const LoanDetailPage = lazy(() => import('./pages/loans/LoanDetailPage').then((m
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const CorrectSchedulePage = lazy(() => import('./pages/loans/CorrectSchedulePage').then((m) => ({ default: m.CorrectSchedulePage })))
 const CollectionCalendarPage = lazy(() => import('./pages/collections/CollectionCalendarPage').then((m) => ({ default: m.CollectionCalendarPage })))
+const ReceiptsPage = lazy(() => import('./pages/receipts/ReceiptsPage').then((m) => ({ default: m.ReceiptsPage })))
+const LoanStatementPage = lazy(() => import('./pages/statements/LoanStatementPage').then((m) => ({ default: m.LoanStatementPage })))
+const CustomerStatementPage = lazy(() => import('./pages/statements/CustomerStatementPage').then((m) => ({ default: m.CustomerStatementPage })))
 const CollectionsPage = lazy(() => import('./pages/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })))
 const ReceiptPage = lazy(() => import('./pages/receipts/ReceiptPage').then((m) => ({ default: m.ReceiptPage })))
 const ExpensesPage = lazy(() => import('./pages/expenses/ExpensesPage').then((m) => ({ default: m.ExpensesPage })))
@@ -52,10 +55,12 @@ export default function App() {
             <Route path="/customers" element={<RequireRole module="customers"><CustomersListPage /></RequireRole>} />
             <Route path="/customers/new" element={<RequireRole module="customers" action="create"><CustomerFormPage /></RequireRole>} />
             <Route path="/customers/:id/edit" element={<RequireRole module="customers" action="update"><CustomerFormPage /></RequireRole>} />
+            <Route path="/customers/:id/statement" element={<RequireRole module="customers"><CustomerStatementPage /></RequireRole>} />
             <Route path="/customers/:id" element={<RequireRole module="customers"><CustomerDetailPage /></RequireRole>} />
             <Route path="/loans" element={<RequireRole module="loans"><LoansListPage /></RequireRole>} />
             <Route path="/loans/new" element={<RequireRole module="loans" action="create"><LoanFormPage /></RequireRole>} />
             <Route path="/loans/:id/correct-schedule" element={<RequireRole module="loans" action="update"><CorrectSchedulePage /></RequireRole>} />
+            <Route path="/loans/:id/statement" element={<RequireRole module="loans"><LoanStatementPage /></RequireRole>} />
             <Route path="/loans/:id" element={<RequireRole module="loans"><LoanDetailPage /></RequireRole>} />
             <Route path="/collections/calendar" element={<RequireRole module="collections"><CollectionCalendarPage /></RequireRole>} />
             <Route path="/collections" element={<RequireRole module="collections"><CollectionsPage /></RequireRole>} />
@@ -76,6 +81,7 @@ export default function App() {
             <Route path="/audit-logs" element={<RequireRole module="auditLogs"><AuditLogPage /></RequireRole>} />
             <Route path="/settings" element={<RequireRole module="settings"><SettingsPage /></RequireRole>} />
             <Route path="/cash-ledger" element={<RequireRole module="capitalLedger"><CashLedgerPage /></RequireRole>} />
+            <Route path="/receipts" element={<RequireRole module="receipts"><ReceiptsPage /></RequireRole>} />
             <Route path="/receipts/:collectionId" element={<RequireRole module="receipts"><ReceiptPage /></RequireRole>} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
