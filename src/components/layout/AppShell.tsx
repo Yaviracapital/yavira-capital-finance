@@ -1,10 +1,12 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BRAND } from '../../config/brand'
+import { isTestSystem } from '../../config/env'
 import { useAuth } from '../../auth/AuthContext'
 import { can } from '../../auth/roles'
 import { Icon } from '../ui/Icon'
 import { Loading } from '../ui'
+import { ErrorBoundary } from '../ErrorBoundary'
 import { Breadcrumbs, crumbsFor } from './Breadcrumbs'
 import { BOTTOM_NAV_PATHS, NAV_GROUPS } from './navConfig'
 
@@ -37,7 +39,7 @@ export function AppShell() {
   const name = currentUser?.full_name ?? ''
 
   return (
-    <div className={`app${collapsed ? ' is-collapsed' : ''}${navOpen ? ' nav-open' : ''}`}>
+    <div className={`app${isTestSystem ? ' has-test-ribbon' : ''}${collapsed ? ' is-collapsed' : ''}${navOpen ? ' nav-open' : ''}`}>
       <aside className="sidebar no-print" aria-label="Sidebar">
         <div className="sidebar-brand">
           <Link to="/" aria-label={`${BRAND.appName} home`}>
@@ -62,6 +64,7 @@ export function AppShell() {
           {collapsed && <button type="button" className="sidebar-collapse" style={{ display: 'inline-grid', margin: '0 auto 0.6rem' }} onClick={toggleCollapsed} aria-label="Expand sidebar" title="Expand sidebar"><Icon name="chevronRight" size={15} /></button>}
         </div>
       </aside>
+      {isTestSystem && <div className="test-ribbon no-print" role="note">TEST SYSTEM: practice data only. Nothing here is real.</div>}
       <div className="drawer-backdrop" onClick={() => setNavOpen(false)} />
 
       <div className="main">
@@ -84,7 +87,7 @@ export function AppShell() {
             )}
           </div>
         </header>
-        <main className="page"><Suspense fallback={<Loading />}><Outlet /></Suspense></main>
+        <main className="page"><ErrorBoundary key={pathname}><Suspense fallback={<Loading />}><Outlet /></Suspense></ErrorBoundary></main>
         <footer className="app-footer no-print">{BRAND.appName}</footer>
       </div>
 

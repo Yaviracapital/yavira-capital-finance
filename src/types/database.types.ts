@@ -342,3 +342,16 @@ export interface ConsolidationRow {
   reversed_by: string | null
   reversal_reason: string | null
 }
+
+/** Server-only: an error reported by the app running in someone's browser (see server/clientErrors.ts). */
+export interface ClientErrorRow {
+  user_id: string
+  role: UserRole
+  message: string
+  stack: string
+  path: string
+  source: 'render' | 'window' | 'promise'
+  count: number
+  first_seen: string
+  last_seen: string
+}

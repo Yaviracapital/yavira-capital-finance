@@ -5,6 +5,9 @@ import { callCommand, newRequestId } from '../../lib/commandApi'
 import { BRAND } from '../../config/brand'
 import { BUSINESS } from '../../config/business'
 import { ErrorNote, Field, Loading, PageHeader } from '../../components/ui'
+import { BackupCard } from './BackupCard'
+import { ErrorsCard } from './ErrorsCard'
+import { APP_ENV, isTestSystem } from '../../config/env'
 import type { BusinessProfileRow } from '../../types/database.types'
 
 /** DB_Admin only (route + server). Business details printed on receipts; the rest is read-only information. */
@@ -16,10 +19,13 @@ export function SettingsPage() {
     <div>
       <PageHeader title="Settings" subtitle="Business details and how this system is set up." />
       <ProfileForm profile={data.profile} />
+      <BackupCard />
+      <ErrorsCard />
       <section className="card" aria-label="System information">
         <h2>System</h2>
         <dl className="kv">
           <dt>Application</dt><dd>{BRAND.appName}</dd>
+          <dt>Environment</dt><dd>{isTestSystem ? `Test system (${APP_ENV}): practice data only` : 'Production'}</dd>
           <dt>Currency / locale</dt><dd>{BUSINESS.locale.currency} · {BUSINESS.locale.country} · {BUSINESS.locale.timeZone}</dd>
           <dt>Loan frequencies</dt><dd>{BUSINESS.offeredFrequencies.join(', ')}</dd>
           <dt>Payments in advance</dt><dd>{BUSINESS.allowAdvancePayments ? 'Allowed' : 'Not allowed'}</dd>

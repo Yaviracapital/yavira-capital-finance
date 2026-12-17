@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { recordFailure, recordSuccess, secondsUntilAllowed } from '../../lib/loginThrottle'
+import { LoginBlockedError } from '../../services/authService'
 import { BRAND } from '../../config/brand'
 import { useAuth } from '../../auth/AuthContext'
 import { Icon } from '../../components/ui'
@@ -27,6 +29,12 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [wait, setWait] = useState(() => secondsUntilAllowed(sessionStorage, Date.now()))
+  useEffect(() => {
+    if (wait <= 0) return
+    const t = window.setInterval(() => setWait(secondsUntilAllowed(sessionStorage, Date.now())), 1000)
+    return () => window.clearInterval(t)
+  }, [wait])
   const noticeKey = `${BRAND.storagePrefix}:notice`
   // Read without removing (React may run an initializer twice in development), clear after the first paint.
   const [notice] = useState(() => sessionStorage.getItem(noticeKey))
@@ -34,13 +42,19 @@ export function LoginPage() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    const left = secondsUntilAllowed(sessionStorage, Date.now())
+    if (left > 0) return setWait(left)
     setError(null)
     setBusy(true)
     try {
       // One generic message for every failure: never reveal whether the user exists.
-      if (!(await login(username, password))) setError('Incorrect Login ID or password, or the account is disabled.')
-    } catch {
-      setError('Could not sign in. Check your connection and try again.')
+      if (await login(username, password)) recordSuccess(sessionStorage)
+      else {
+        setError('Incorrect Login ID or password, or the account is disabled.')
+        if (recordFailure(sessionStorage, Date.now()) > 0) setWait(secondsUntilAllowed(sessionStorage, Date.now()))
+      }
+    } catch (err) {
+      setError(err instanceof LoginBlockedError ? 'Too many sign-in attempts. Please wait a few minutes before trying again.' : 'Could not sign in. Check your connection and try again.')
     } finally {
       setBusy(false)
     }
@@ -64,7 +78,8 @@ export function LoginPage() {
             <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </div>
           {error && <p role="alert" className="error">{error}</p>}
-          <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          {wait > 0 && <p role="status" className="notice">Too many failed attempts. You can try again in {wait} second{wait === 1 ? '' : 's'}.</p>}
+          <button type="submit" disabled={busy || wait > 0}>{busy ? 'Signing in…' : wait > 0 ? `Wait ${wait}s` : 'Sign in'}</button>
         </form>
       </div>
     </main>

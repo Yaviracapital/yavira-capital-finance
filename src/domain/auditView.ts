@@ -67,6 +67,8 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
     }
     case 'capital_pools':
       return { title: `Changed the minimum cash reserve to ${money(n, 'minimum_reserve')}`.trim(), link: null }
+    case 'backup':
+      return { title: 'Downloaded a full data backup', link: '/settings' }
     case 'settings':
       return { title: 'Changed the business details printed on receipts', link: '/settings' }
     case 'profiles': {

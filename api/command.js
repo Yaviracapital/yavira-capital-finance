@@ -1907,6 +1907,78 @@ async function reverseConsolidation(ctx, actor, rawInput) {
   });
 }
 
+// src/server/clientErrors.ts
+import { createHash } from "node:crypto";
+var SOURCES = ["render", "window", "promise"];
+var clip = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
+async function reportClientError(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin", "Manager", "Staff"]);
+  const input = asObject(rawInput);
+  const message = clip(input.message, 300).trim();
+  if (!message) throw new CommandError("message is required.");
+  const stack = clip(input.stack, 2e3);
+  const path = clip(input.path, 200).split("?")[0].split("#")[0];
+  const source = SOURCES.includes(String(input.source)) ? String(input.source) : "window";
+  const now = ctx.now();
+  const hour = Math.floor(now.getTime() / 36e5);
+  const id = `err_${createHash("sha1").update(`${actor.uid}|${message}|${path}`).digest("hex").slice(0, 20)}_${hour}`;
+  const ref = ctx.db.collection("client_errors").doc(id);
+  await ctx.db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const at = now.toISOString();
+    if (snap.exists) tx.update(ref, { count: (snap.data()?.count ?? 1) + 1, last_seen: at });
+    else tx.create(ref, { user_id: actor.uid, role: actor.role, message, stack, path, source, count: 1, first_seen: at, last_seen: at });
+  });
+  return { recorded: true };
+}
+async function listClientErrors(ctx, actor) {
+  requireRole(actor, ["DB_Admin"]);
+  const snap = await ctx.db.collection("client_errors").orderBy("last_seen", "desc").limit(50).get();
+  const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const uids = [...new Set(rows.map((r) => r.user_id))];
+  const profiles = uids.length ? await ctx.db.getAll(...uids.map((u) => ctx.db.collection("profiles").doc(u))) : [];
+  const names = new Map(profiles.map((p) => [p.id, p.data()?.full_name ?? "Unknown user"]));
+  return { errors: rows.map((r) => ({ ...r, user_name: names.get(r.user_id) ?? "Unknown user" })) };
+}
+
+// src/server/backup.ts
+import { FieldPath } from "firebase-admin/firestore";
+var BACKUP_COLLECTIONS = [
+  "profiles",
+  "customers",
+  "loans",
+  "loan_installments",
+  "schedule_revisions",
+  "loan_consolidations",
+  "collections",
+  "receipts",
+  "expense_categories",
+  "expenses",
+  "capital_pools",
+  "capital_transactions",
+  "audit_logs",
+  "settings",
+  "counters",
+  "client_errors"
+];
+var PAGE = 400;
+async function exportCollectionPage(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const name = str(input, "collection", { required: true });
+  if (!BACKUP_COLLECTIONS.includes(name)) throw new CommandError("Unknown collection.", 400);
+  const after = str(input, "after", { max: 200 });
+  const base = ctx.db.collection(name).orderBy(FieldPath.documentId());
+  const snap = await (after ? base.startAfter(after) : base).limit(PAGE).get();
+  const docs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+  if (input.begin === true && !after) {
+    await ctx.db.runTransaction(async (tx) => {
+      writeAudit(tx, ctx, auditId(ctx, "aud_backup"), actor, "update", "backup", null, null, { downloaded_full_backup: true });
+    });
+  }
+  return { collection: name, docs, next: snap.size === PAGE ? docs[docs.length - 1].id : null };
+}
+
 // src/server/ledger.ts
 import Decimal6 from "decimal.js";
 var MANUAL_KINDS = {
@@ -2033,7 +2105,10 @@ var COMMANDS = {
   correctLoanSchedule,
   updateBusinessProfile,
   consolidateLoans,
-  reverseConsolidation
+  reverseConsolidation,
+  reportClientError,
+  listClientErrors,
+  exportCollectionPage
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;

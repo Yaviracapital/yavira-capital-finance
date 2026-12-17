@@ -119,3 +119,8 @@
 }
 .topbar-mark { display: none; width: 30px; height: 30px; }
 .topbar-title { display: none; font-weight: 700; color: var(--plum); font-size: 0.95rem; }
+
+/* Shown on a practice/test deployment so it can never be mistaken for the real system. */
+.test-ribbon { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; padding: 0.35rem 1rem; background: var(--marigold); color: var(--plum-950); font-size: 0.74rem; font-weight: 800; letter-spacing: 0.04em; text-align: center; }
+@media (max-width: 960px) { .test-ribbon { bottom: var(--bottomnav-h); } }
+pre.stack { margin: 0 0 0.5rem; padding: 0.7rem; max-height: 220px; overflow: auto; border-radius: var(--radius-sm); background: var(--plum-950); color: var(--on-dark-2); font-size: 0.72rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
