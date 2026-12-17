@@ -23,12 +23,15 @@ export function LoanStatementPage() {
     const loan = await getLoan(id)
     if (!loan) return undefined
     const [installments, collections, customer, profile] = await Promise.all([listInstallments(id), listCollectionsForLoan(id), getCustomer(loan.customer_id), getBusinessProfile()])
-    return { loan, installments, collections, customer, profile }
+    const sources = loan.consolidated_from?.length ? await Promise.all(loan.consolidated_from.map(async (sid) => ({ loan: await getLoan(sid), payments: await listCollectionsForLoan(sid) }))) : []
+    const rolledInto = loan.consolidated_into ? await getLoan(loan.consolidated_into) : undefined
+    return { loan, installments, collections, customer, profile, sources, rolledInto }
   }, [id])
   const st = useMemo(() => (data ? buildLoanStatement(data.loan, data.installments, data.collections, today) : null), [data, today])
   if (loading) return <Loading />
   if (error || !data || !st) return <div className="card"><ErrorNote message={error ?? 'Loan not found.'} /><BackLink to="/loans">Loans</BackLink></div>
-  const { loan, customer, profile } = data
+  const { loan, customer, profile, sources, rolledInto } = data
+  const transferred = sources.flatMap((s) => s.payments.map((p) => ({ p, code: s.loan?.loan_code ?? '' }))).sort((a, b) => a.p.payment_date.localeCompare(b.p.payment_date))
   const status = effectiveLoanStatus(loan, data.installments, today)
   const showPenalty = st.installments.some((i) => Number(i.penalty) > 0)
   const share = () => setBlocked(!openWhatsAppShare(buildLoanStatementMessage(st, customer?.name ?? ''), toWhatsAppPhone(customer?.mobile)))
@@ -53,6 +56,7 @@ export function LoanStatementPage() {
               <dt>Loan / interest</dt><dd><Money value={loan.loan_amount} /> + <Money value={loan.interest_amount} /></dd>
             </dl>
           </div>
+          {rolledInto && <p className="alert alert-info" role="note"><span>This loan was rolled into <Link to={`/loans/${rolledInto.id}/statement`}>{rolledInto.loan_code}</Link>; its balance now lives on that loan.</span></p>}
           <SummaryStrip items={[{ label: 'Total repayment', value: st.totalRepayment }, { label: 'Paid so far', value: st.collected, tone: 'ok' }, { label: 'Balance to pay', value: st.outstanding }, { label: 'Overdue now', value: st.overdue, tone: Number(st.overdue) > 0 ? 'bad' : undefined }]} />
 
           <h2>Repayment schedule</h2>
@@ -72,6 +76,20 @@ export function LoanStatementPage() {
             </table>
           </TableWrap>
           {showPenalty && <p className="muted small">Penalties are recorded for information only and are not included in the balance.</p>}
+
+          {transferred.length > 0 && (
+            <>
+              <h2>Payments made before the consolidation</h2>
+              <p className="muted small">Made on the loans rolled into this one. They are already counted as paid in the schedule above and are not new cash.</p>
+              <TableWrap>
+                <table className="table">
+                  <thead><tr><th>Receipt</th><th>Date</th><th>Loan</th><th className="num">Amount</th></tr></thead>
+                  <tbody>{transferred.map(({ p, code }) => <tr key={p.id}><td><Link to={`/receipts/${p.id}`}>{p.receipt_number}</Link></td><td>{formatDateDMY(p.payment_date)}</td><td>{code}</td><td className="num"><Money value={p.payment_amount} /></td></tr>)}</tbody>
+                  <tfoot><tr><td colSpan={3}>Total</td><td className="num"><Money value={sumMoney(transferred.map((t) => t.p.payment_amount))} /></td></tr></tfoot>
+                </table>
+              </TableWrap>
+            </>
+          )}
 
           <h2>Payments received</h2>
           <TableWrap>

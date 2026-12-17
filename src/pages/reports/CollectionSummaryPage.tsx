@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { listCollectionsForInstallments, listCustomers, listInstallmentsDueBetween, listLoans } from '../../data/read'
+import { isLiveLoan, isTransferredHistory } from '../../domain/liveLoans'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { todayInBusinessZone } from '../../domain/businessDate'
 import { buildCollectionReport, formatDueDayOrdinal } from '../../engine/collectionReportEngine'
@@ -15,9 +16,9 @@ export function CollectionSummaryPage() {
   const { data, error, loading } = useAsyncData(async () => {
     const { from, to } = monthBounds(month)
     const [installments, loans, customers] = await Promise.all([listInstallmentsDueBetween(from, to), listLoans(), listCustomers()])
-    const loanById = new Map(loans.map((l) => [l.id, l]))
+    const loanById = new Map(loans.filter(isLiveLoan).map((l) => [l.id, l]))
     const names = new Map(customers.map((c) => [c.id, c.name]))
-    const entries = installments.filter((i) => loanById.has(i.loan_id)).map((i) => {
+    const entries = installments.filter((i) => loanById.has(i.loan_id) && !isTransferredHistory(i)).map((i) => {
       const customerId = (loanById.get(i.loan_id) as { customer_id: string }).customer_id
       return { installment: i, customerId, customerName: names.get(customerId) ?? 'Unknown customer' }
     })

@@ -28,6 +28,8 @@ describe('describeAudit', () => {
     expect(e('customers', 'create', null, { name: 'Ravi', customer_code: 'CUST-000001' }).title).toBe('Created customer Ravi (CUST-000001)')
     expect(e('expenses', 'update', { amount: '1.00' }, { amount: '2.00', description: 'rent' }).title).toBe('Updated expense of ₹2.00 — rent')
     expect(e('expense_categories', 'create', null, { seeded: ['Office Rent'] }, null).title).toBe('Added the starter expense categories')
+    expect(e('loans', 'loan_creation', null, { loan_code: 'LOAN-000009', rolled_loan_codes: ['LOAN-000001', 'LOAN-000002'], new_money: '10000.00' }).title).toBe('Consolidated LOAN-000001, LOAN-000002 into loan LOAN-000009 with new money of ₹10,000.00')
+    expect(e('loans', 'update', { loan_code: 'LOAN-000009' }, { consolidation_undone: true, reason: 'mistake' }).title).toBe('Undid the consolidation that created loan LOAN-000009 — mistake')
     expect(e('settings', 'settings_change', { display_name: 'A' }, { display_name: 'B' }).title).toBe('Changed the business details printed on receipts')
     expect(e('capital_pools', 'settings_change', { minimum_reserve: '0.00' }, { minimum_reserve: '50000.00' }).title).toBe('Changed the minimum cash reserve to ₹50,000.00')
     expect(e('profiles', 'create', null, { full_name: 'Sam', username: 'sam1' }).title).toBe('Created user Sam (sam1)')

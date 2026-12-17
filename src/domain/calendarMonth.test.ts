@@ -54,6 +54,23 @@ describe('buildCalendarModel', () => {
   })
 })
 
+describe('consolidation: rolled loans and transferred history never show as due or collected', () => {
+  const rolled = { id: 'R1', customer_id: 'C1', loan_code: 'LOAN-000007', status: 'consolidated', deleted_at: null } as LoanRow
+  const fresh = { id: 'N1', customer_id: 'C1', loan_code: 'LOAN-000008', status: 'active', deleted_at: null } as LoanRow
+  const rows = [
+    inst('r1', 'R1', 2, '2027-02-10', '1000.00', '0.00', 'unpaid'),
+    { ...inst('h1', 'N1', 1, '2027-02-05', '500.00', '500.00', 'paid'), consolidation_transfer_paid_amount: '500.00' } as LoanInstallmentRow,
+    inst('f1', 'N1', 2, '2027-02-20', '700.00', '0.00', 'unpaid'),
+  ]
+  const m = buildCalendarModel('2027-02', rows, [rolled, fresh], customers, '2027-02-10')
+  it('counts only the new loan\'s forward installment', () => {
+    expect(m.month.count).toBe(1)
+    expect(m.month.scheduled).toBe('700.00')
+    expect(m.month.overdue).toBe('0.00')
+    expect(m.weeks.flat().find((c) => c.date === '2027-02-05')!.totals.count).toBe(0)
+  })
+})
+
 describe('defaultSelectedDate', () => {
   const m = buildCalendarModel('2027-02', rows, loans, customers, '2027-03-01')
   it('uses today inside its own month, else the first due date, else the 1st', () => {

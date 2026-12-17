@@ -50,6 +50,15 @@ describe('buildDueRows', () => {
   })
 })
 
+describe('loans rolled into a consolidation', () => {
+  const rolled = loan({ id: 'R1', loan_code: 'LOAN-000009', status: 'consolidated' })
+  const open = [inst({ id: 'x', loan_id: 'R1', due_date: '2027-02-01', remaining_amount: '40000.00' })]
+  it('are left out of the loan report and the dues list, so their balance is not counted twice', () => {
+    expect(buildLoanReport([rolled], customers, open, TODAY)).toEqual([])
+    expect(buildDueRows(open, [rolled], customers, TODAY, { kind: 'overdue' })).toEqual([])
+  })
+})
+
 describe('daysBetween', () => {
   it('counts calendar days across month and leap-year boundaries', () => {
     expect(daysBetween('2027-02-28', '2027-03-01')).toBe(1)

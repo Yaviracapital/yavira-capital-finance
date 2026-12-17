@@ -88,6 +88,11 @@ export interface LoanRow {
   capital_pool_id: string
   /** 1 when first activated, +1 per confirmed schedule correction. */
   schedule_version: number
+  /** New loan only: the loans rolled into it (decision B-10, IM method: original repayment carried, paid history copied as rows). */
+  consolidated_from?: string[]
+  /** Rolled-over loan only: the new loan that replaced it. Its status is then 'consolidated' (never derived). */
+  consolidated_into?: string | null
+  consolidation_id?: string
   created_by: string | null
   created_at: string
   updated_at: string
@@ -111,6 +116,8 @@ export interface LoanInstallmentRow {
   /** Pro-rata split of installment_amount, fixed at schedule creation (capitalEngine.splitInstallmentPrincipalInterest). */
   principal_component: string
   interest_component: string
+  /** History row of a consolidation: the part of amount_paid paid earlier, on the loans rolled into this one. Not new cash. */
+  consolidation_transfer_paid_amount?: string
   created_at: string
   updated_at: string
 }
@@ -310,4 +317,28 @@ export interface BusinessProfileRow {
   receipt_footer: string
   updated_at: string
   updated_by: string
+}
+
+/** Server-only record of one consolidation (written with the Admin SDK; browsers never read it, so no security rule is needed). */
+export interface ConsolidationRow {
+  id: string
+  customer_id: string
+  source_loan_ids: string[]
+  new_loan_id: string
+  /** Sum of the rolled loans' ORIGINAL agreed repayment. */
+  carried_forward: string
+  /** Sum of live payments already made on them (copied as history rows). */
+  history_paid: string
+  /** carried_forward - history_paid. */
+  pending_balance: string
+  new_money: string
+  new_interest: string
+  /** pending_balance + new_money + new_interest: what the new loan's forward schedule must add up to. */
+  opening_outstanding: string
+  previous_statuses: Record<string, LoanStatus>
+  created_by: string
+  created_at: string
+  reversed_at: string | null
+  reversed_by: string | null
+  reversal_reason: string | null
 }

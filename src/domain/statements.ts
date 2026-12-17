@@ -6,6 +6,7 @@ import { calculateOutstanding, sumMoney, toMoney, type Money } from '../engine/f
 import { BRAND } from '../config/brand'
 import { formatINR } from '../utils/currency'
 import { formatDateDMY } from '../utils/date'
+import { isLiveLoan } from './liveLoans'
 import type { CollectionRow, CustomerRow, LoanInstallmentRow, LoanRow } from '../types/database.types'
 
 export interface StatementInstallment {
@@ -73,11 +74,13 @@ export function buildCustomerStatement(customer: CustomerRow, loans: LoanRow[], 
     .sort((a, b) => a.loan_issue_date.localeCompare(b.loan_issue_date) || a.loan_code.localeCompare(b.loan_code))
     .map((l) => buildLoanStatement(l, installments.filter((i) => i.loan_id === l.id), collections.filter((c) => c.loan_id === l.id), asOf))
   const code = new Map(statements.map((s) => [s.loan.id, s.loan.loan_code]))
+  // Loans rolled into a consolidation stay listed (and their real payments stay in the payment list) but their balances are on the new loan: only live loans are totalled.
+  const live = statements.filter((s) => isLiveLoan(s.loan))
   return {
     customer, asOf, loans: statements,
     payments: statements.flatMap((s) => s.payments).map((p) => ({ ...p, loanCode: code.get(p.loan_id) ?? '' })).sort((a, b) => a.payment_date.localeCompare(b.payment_date) || a.created_at.localeCompare(b.created_at)),
-    totalRepayment: sumMoney(statements.map((s) => s.totalRepayment)), collected: sumMoney(statements.map((s) => s.collected)),
-    outstanding: sumMoney(statements.map((s) => s.outstanding)), overdue: sumMoney(statements.map((s) => s.overdue)),
+    totalRepayment: sumMoney(live.map((s) => s.totalRepayment)), collected: sumMoney(live.map((s) => s.collected)),
+    outstanding: sumMoney(live.map((s) => s.outstanding)), overdue: sumMoney(live.map((s) => s.overdue)),
   }
 }
 

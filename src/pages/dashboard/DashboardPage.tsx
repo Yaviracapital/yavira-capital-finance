@@ -5,6 +5,7 @@ import { computeBusinessCash, computeLiquidity } from '../../engine/capitalEngin
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { useAuth } from '../../auth/AuthContext'
 import { todayInBusinessZone } from '../../domain/businessDate'
+import { isLiveLoan } from '../../domain/liveLoans'
 import { sumMoney } from '../../engine/financialEngine'
 import { collectionsByMonth, expensesByMonth, formatShortINR, monthSlots, percentOf, subtractMoney, topCategories } from '../../domain/dashboardStats'
 import { formatINR } from '../../utils/currency'
@@ -24,10 +25,11 @@ export function DashboardPage() {
   const today = todayInBusinessZone()
   const slots = monthSlots(today, 6)
   const { data, error, loading } = useAsyncData(async () => {
-    const [customers, loans, open, collections, expenses, categories] = await Promise.all([
+    const [customers, allLoans, open, collections, expenses, categories] = await Promise.all([
       listCustomers(), listLoans(), listOpenInstallments(), listCollectionsBetween(slots[0].from, today), listExpenses(slots[0].from, today), listExpenseCategories(),
     ])
     const customerName = new Map(customers.map((c) => [c.id, c.name]))
+    const loans = allLoans.filter(isLiveLoan) // loans rolled into a consolidation are history: their balance lives on the new loan
     const liveLoanIds = new Set(loans.map((l) => l.id))
     const owed = open.filter((i) => liveLoanIds.has(i.loan_id))
     const pool = showCash ? await getDefaultPool() : undefined

@@ -22,6 +22,7 @@ const CollectionCalendarPage = lazy(() => import('./pages/collections/Collection
 const ReceiptsPage = lazy(() => import('./pages/receipts/ReceiptsPage').then((m) => ({ default: m.ReceiptsPage })))
 const LoanStatementPage = lazy(() => import('./pages/statements/LoanStatementPage').then((m) => ({ default: m.LoanStatementPage })))
 const CustomerStatementPage = lazy(() => import('./pages/statements/CustomerStatementPage').then((m) => ({ default: m.CustomerStatementPage })))
+const ConsolidatePage = lazy(() => import('./pages/loans/ConsolidatePage').then((m) => ({ default: m.ConsolidatePage })))
 const CollectionsPage = lazy(() => import('./pages/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })))
 const ReceiptPage = lazy(() => import('./pages/receipts/ReceiptPage').then((m) => ({ default: m.ReceiptPage })))
 const ExpensesPage = lazy(() => import('./pages/expenses/ExpensesPage').then((m) => ({ default: m.ExpensesPage })))
@@ -58,6 +59,7 @@ export default function App() {
             <Route path="/customers/:id/statement" element={<RequireRole module="customers"><CustomerStatementPage /></RequireRole>} />
             <Route path="/customers/:id" element={<RequireRole module="customers"><CustomerDetailPage /></RequireRole>} />
             <Route path="/loans" element={<RequireRole module="loans"><LoansListPage /></RequireRole>} />
+            <Route path="/loans/consolidate" element={<RequireRole module="loans" action="delete"><ConsolidatePage /></RequireRole>} />
             <Route path="/loans/new" element={<RequireRole module="loans" action="create"><LoanFormPage /></RequireRole>} />
             <Route path="/loans/:id/correct-schedule" element={<RequireRole module="loans" action="update"><CorrectSchedulePage /></RequireRole>} />
             <Route path="/loans/:id/statement" element={<RequireRole module="loans"><LoanStatementPage /></RequireRole>} />

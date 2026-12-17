@@ -4,6 +4,7 @@
 // Reading only OPEN installments keeps report cost proportional to what is still owed, not to all history.
 import Decimal from 'decimal.js'
 import { determineLoanStatus, sumMoney, toMoney, type Money } from '../engine/financialEngine'
+import { isLiveLoan } from './liveLoans'
 import type { CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, LoanStatus, PaymentMode, ProfileRow } from '../types/database.types'
 
 type Open = Pick<LoanInstallmentRow, 'id' | 'loan_id' | 'installment_number' | 'due_date' | 'remaining_amount' | 'amount_paid' | 'status'>
@@ -33,7 +34,7 @@ export function buildLoanReport(loans: LoanRow[], customers: CustomerRow[], open
   const byCustomer = new Map(customers.map((c) => [c.id, c]))
   const openByLoan = new Map<string, Open[]>()
   for (const i of open) openByLoan.set(i.loan_id, [...(openByLoan.get(i.loan_id) ?? []), i])
-  return loans.filter((l) => !l.deleted_at).map((loan) => {
+  return loans.filter(isLiveLoan).map((loan) => {
     const items = openByLoan.get(loan.id) ?? []
     const outstanding = sumMoney(items.map((i) => i.remaining_amount))
     const overdueItems = items.filter((i) => i.due_date < today)
@@ -67,7 +68,7 @@ export interface DueRow {
 export type DueFilter = { kind: 'overdue' } | { kind: 'range'; from: string; to: string }
 
 export function buildDueRows(open: Open[], loans: LoanRow[], customers: CustomerRow[], today: string, filter: DueFilter): DueRow[] {
-  const loanById = new Map(loans.filter((l) => !l.deleted_at).map((l) => [l.id, l]))
+  const loanById = new Map(loans.filter(isLiveLoan).map((l) => [l.id, l]))
   const customerById = new Map(customers.map((c) => [c.id, c]))
   return open
     .filter((i) => loanById.has(i.loan_id) && (filter.kind === 'overdue' ? i.due_date < today : i.due_date >= filter.from && i.due_date <= filter.to))

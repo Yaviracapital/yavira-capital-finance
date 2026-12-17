@@ -121,6 +121,7 @@ export async function reverseCollection(ctx: ServerContext, actor: Actor, rawInp
     ])
     const loan = loanSnap.exists ? ({ id: loanSnap.id, ...loanSnap.data() } as LoanRow) : undefined
     if (!loan) throw new CommandError('Loan not found.', 404)
+    if (loan.status === 'consolidated') throw new CommandError('This loan was rolled into another loan, so its payments are part of that loan\'s history and cannot be reversed. Undo the consolidation first.', 409)
     const installments = instSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as LoanInstallmentRow)
     const target = installments.find((i) => i.id === before.installment_id)
     if (!target) throw new CommandError('Installment not found for this loan.', 404)
