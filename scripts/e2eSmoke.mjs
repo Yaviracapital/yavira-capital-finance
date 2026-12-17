@@ -244,7 +244,7 @@ try {
   // 10. Reports and exports
   await m.goto(`${BASE}/reports`)
   await m.waitForSelector('h1:has-text("Reports")')
-  check('Reports index lists the 7 reports', (await m.locator('a.report-card').count()) === 7)
+  check('Reports index lists all 11 reports for a Manager', (await m.locator('a.report-card').count()) === 11)
   await m.goto(`${BASE}/reports/loans`)
   await m.waitForSelector('td:has-text("LOAN-000001")')
   check('Loans report shows the loan with outstanding 36,000', (await m.textContent('tr:has-text("LOAN-000001")')).includes('36,000.00'))
@@ -563,9 +563,26 @@ try {
   check('After five wrong passwords the form pauses with a countdown and the button is disabled', await fresh2.locator('button[type=submit]').isDisabled())
   await shoot(fresh2, 'auth-login-locked', ['desktop'])
 
+  // 20. Portfolio health reports
+  const sm = async (page, path, sel) => { await page.goto(`${BASE}${path}`); await page.waitForSelector(sel); return page.textContent('main') }
+  const ageing = await sm(a, '/reports/ageing', '.stat-grid')
+  check('Overdue ageing shows the four buckets, the at-risk share and an empty-state when nothing is overdue', ['1-30 days', '31-60 days', '61-90 days', 'Over 90 days', 'Portfolio at risk'].every((t) => ageing.includes(t)) && ageing.includes('Nothing is overdue'))
+  const eff = await sm(a, '/reports/efficiency', '[aria-label^="Dec"], .bars')
+  check('Collection efficiency charts 12 months and shows this month as "so far"', (await a.locator('.bars .bar-col').count()) === 12 && eff.includes('(so far)') && eff.includes('Collection rate'))
+  const col = await sm(a, '/reports/collectors', '.stat-grid')
+  check('Collections by staff lists the people who recorded payments (RCPT-000002 was recorded by the manager)', col.includes('manager user') && col.includes('2,000.00'))
+  const fc = await sm(a, '/reports/forecast', '.stat-grid')
+  check('Cash forecast shows 13 weeks, the 30/60/90-day totals, overdue kept apart and the honest "due, not a prediction" note', (await a.locator('.bars .bar-col').count()) === 13 && ['Due in 30 days', 'Due in 90 days', 'Already overdue', 'not a prediction'].every((t) => fc.includes(t)))
+  await m.goto(`${BASE}/reports`)
+  await m.waitForSelector('.report-card')
+  check('A Manager sees all reports; Staff sees neither the staff nor the forecast report', (await m.locator('.report-card:has-text("Cash forecast")').count()) === 1)
+  await s2.goto(`${BASE}/reports`)
+  await s2.waitForSelector('.report-card')
+  check('Staff report list has ageing and efficiency but not staff performance or the cash forecast', (await s2.locator('.report-card:has-text("Overdue ageing")').count()) === 1 && (await s2.locator('.report-card:has-text("Cash forecast")').count()) === 0 && (await s2.locator('.report-card:has-text("Collections by staff")').count()) === 0)
+
   // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
-  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/users', '/users/new', '/audit-logs', '/settings']
-  const STAFF_DENIED = new Set(['/customers/new', '/loans/new', '/loans/consolidate', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
+  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/reports/ageing', '/reports/efficiency', '/reports/collectors', '/reports/forecast', '/users', '/users/new', '/audit-logs', '/settings']
+  const STAFF_DENIED = new Set(['/reports/collectors', '/reports/forecast', '/customers/new', '/loans/new', '/loans/consolidate', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
   const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings' && r !== '/loans/consolidate'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
   const problems = []
   for (const [roleName, page, allowedFn] of roles) {
@@ -629,6 +646,7 @@ try {
     await view(a, 'cash-ledger', '/cash-ledger', 'h1:has-text("Cash ledger")')
     await view(a, 'reports', '/reports', 'h1:has-text("Reports")')
     for (const r of ['collection-summary', 'payments', 'dues', 'loans', 'outstanding', 'customers', 'expenses']) await view(a, `report-${r}`, `/reports/${r}`, 'h1')
+    for (const r of ['ageing', 'efficiency', 'collectors', 'forecast']) await view(a, `report-${r}`, `/reports/${r}`, '.stat-grid')
     await view(a, 'users', '/users', 'h1:has-text("Users")')
     await view(a, 'user-new', '/users/new', 'h1')
     await a.goto(`${BASE}/users`); await a.locator('tbody a').first().click(); await a.waitForSelector('h1'); await shoot(a, 'user-edit')

@@ -7,6 +7,7 @@ import { Icon, type IconName } from './Icon'
 export { Icon, type IconName } from './Icon'
 export { DialogProvider, useDialogs } from './dialogs'
 export { BrandLoader } from './BrandLoader'
+export { BarChart, type Bar } from './BarChart'
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
