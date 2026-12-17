@@ -156,7 +156,7 @@ input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; accent-
 .detail-grid dd { margin: 0.2rem 0 0; font-weight: 600; color: var(--plum); }
 
 /* ---------- Tabs / segmented ---------- */
-.segmented { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-3); }
+.segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-3); }
 .segmented button { min-height: 30px; padding: 0.25rem 0.8rem; border: 0; background: transparent; color: var(--text-2); font-size: 0.78rem; }
 .segmented button:hover:not(:disabled) { background: color-mix(in srgb, white 60%, transparent); color: var(--plum); }
 .segmented button.active { background: var(--surface); color: var(--plum); box-shadow: var(--shadow-sm); }
@@ -205,3 +205,6 @@ input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; accent-
 }
 
 .form-card > .field { margin-bottom: 0.9rem; }
+
+/* a tab row that wraps onto a second line instead of scrolling (many filters on a phone) */
+.segmented.wrap { overflow-x: visible; flex-wrap: wrap; }

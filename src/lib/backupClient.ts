@@ -5,7 +5,7 @@ import { BRAND } from '../config/brand'
 // Kept in step with server/backup.ts BACKUP_COLLECTIONS (a test compares both with the security rules).
 export const BACKUP_COLLECTION_NAMES = [
   'profiles', 'customers', 'loans', 'loan_installments', 'schedule_revisions', 'loan_consolidations', 'collections', 'receipts',
-  'expense_categories', 'expenses', 'capital_pools', 'capital_transactions', 'audit_logs', 'settings', 'counters', 'client_errors',
+  'expense_categories', 'expenses', 'capital_pools', 'capital_transactions', 'audit_logs', 'settings', 'counters', 'client_errors', 'reminder_tasks', 'notification_prefs',
 ] as const
 export const LAST_BACKUP_KEY = `${BRAND.storagePrefix}:last-backup`
 

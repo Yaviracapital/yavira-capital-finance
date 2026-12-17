@@ -51,6 +51,14 @@ function ensure() {
   }
 }
 
+export function getFirebaseApp(): FirebaseApp {
+  ensure()
+  return app as FirebaseApp
+}
+
+/** Public web-push key (Firebase console -> Project settings -> Cloud Messaging -> Web Push certificates). Not a secret. Empty until the owner creates it. */
+export const webPushKey: string = (env.VITE_FIREBASE_VAPID_KEY as string | undefined) ?? ''
+
 export function getFirebaseAuth(): Auth {
   ensure()
   return authInstance as Auth

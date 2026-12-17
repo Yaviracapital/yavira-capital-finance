@@ -4,6 +4,29 @@
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getMessaging } from "firebase-admin/messaging";
+
+// src/server/push.ts
+var MAX_TOKENS_PER_CALL = 500;
+function createFcmSender(messaging) {
+  return {
+    async send(message) {
+      const out = [];
+      for (let i = 0; i < message.tokens.length; i += MAX_TOKENS_PER_CALL) {
+        const tokens = message.tokens.slice(i, i + MAX_TOKENS_PER_CALL);
+        const res = await messaging.sendEachForMulticast({
+          tokens,
+          data: { title: message.title, body: message.body, url: message.url, tag: message.tag },
+          webpush: { headers: { Urgency: "high", TTL: "3600" } }
+        });
+        res.responses.forEach((r, k) => out.push({ token: tokens[k], ok: r.success, errorCode: r.success ? void 0 : r.error?.code ?? "unknown" }));
+      }
+      return out;
+    }
+  };
+}
+
+// src/server/admin.ts
 function loadApp() {
   const existing = getApps()[0];
   if (existing) return existing;
@@ -22,7 +45,7 @@ function loadApp() {
 }
 function getAdmin() {
   const app = loadApp();
-  return { db: getFirestore(app), auth: getAuth(app) };
+  return { db: getFirestore(app), auth: getAuth(app), push: createFcmSender(getMessaging(app)) };
 }
 
 // src/server/core.ts
@@ -1965,7 +1988,9 @@ var BACKUP_COLLECTIONS = [
   "audit_logs",
   "settings",
   "counters",
-  "client_errors"
+  "client_errors",
+  "reminder_tasks",
+  "notification_prefs"
 ];
 var PAGE = 400;
 async function exportCollectionPage(ctx, actor, rawInput) {
@@ -2139,8 +2164,8 @@ async function importCustomers(ctx, actor, rawInput) {
   const skipExisting = input.skipExisting !== false;
   const mobiles = [...new Set(rows.map((r) => (r.values.mobile ?? "").replace(/\D/g, "").slice(-10)).filter((m) => m.length === 10))];
   const existingByMobile = /* @__PURE__ */ new Map();
-  for (const chunk of inChunks(mobiles)) {
-    for (const d of (await ctx.db.collection("customers").where("mobile", "in", chunk).get()).docs) {
+  for (const chunk2 of inChunks(mobiles)) {
+    for (const d of (await ctx.db.collection("customers").where("mobile", "in", chunk2).get()).docs) {
       const c = d.data();
       if (!c.deleted_at && !existingByMobile.has(c.mobile)) existingByMobile.set(c.mobile, c.customer_code);
     }
@@ -2218,8 +2243,8 @@ async function importLoans(ctx, actor, rawInput) {
     byCode.set(c.customer_code, light);
     if (!(byMobile.get(c.mobile) ?? []).some((x) => x.id === d.id)) byMobile.set(c.mobile, [...byMobile.get(c.mobile) ?? [], light]);
   };
-  for (const chunk of inChunks(codes)) (await ctx.db.collection("customers").where("customer_code", "in", chunk).get()).docs.forEach(addCustomer);
-  for (const chunk of inChunks([...new Set(mobiles)])) (await ctx.db.collection("customers").where("mobile", "in", chunk).get()).docs.forEach(addCustomer);
+  for (const chunk2 of inChunks(codes)) (await ctx.db.collection("customers").where("customer_code", "in", chunk2).get()).docs.forEach(addCustomer);
+  for (const chunk2 of inChunks([...new Set(mobiles)])) (await ctx.db.collection("customers").where("mobile", "in", chunk2).get()).docs.forEach(addCustomer);
   const directory = { byCode, byMobile };
   const plans = rows.map((r) => ({ r, res: planLoanRow(r.values, directory, today) }));
   const problems = plans.filter((p) => !p.res.ok).map((p) => `Row ${p.r.index + 2}: ${p.res.message}`);
@@ -2316,8 +2341,504 @@ async function importLoans(ctx, actor, rawInput) {
   });
 }
 
-// src/server/ledger.ts
+// src/server/notifications.ts
+import { createHash as createHash2 } from "node:crypto";
+
+// src/domain/reminders.ts
 import Decimal7 from "decimal.js";
+
+// src/domain/liveLoans.ts
+var isLiveLoan = (loan) => !loan.deleted_at && loan.status !== "consolidated" && loan.status !== "cancelled";
+var isTransferredHistory = (installment) => Number(installment.consolidation_transfer_paid_amount ?? 0) > 0 && installment.status === "paid";
+
+// src/domain/reminders.ts
+var DEFAULT_REMINDER_SETTINGS = { enabled: true, startTime: "08:00", endTime: "20:00", intervalMinutes: 60, notifyManager: true, notifyStaff: true, notifyAdmin: true };
+var MIN_INTERVAL_MINUTES = 15;
+var MAX_INTERVAL_MINUTES = 240;
+var SLOT_GRACE_MINUTES = 30;
+var clockToMinutes = (hhmm) => {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+var minutesToClock = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+function reminderSettingsProblems(s) {
+  const problems = [];
+  const start = clockToMinutes(s.startTime);
+  const end = clockToMinutes(s.endTime);
+  if (start === null) problems.push("First reminder time must be a time such as 08:00.");
+  if (end === null) problems.push("Last reminder time must be a time such as 20:00.");
+  if (start !== null && end !== null && end < start) problems.push("The last reminder time must not be before the first reminder time.");
+  if (!Number.isInteger(s.intervalMinutes) || s.intervalMinutes < MIN_INTERVAL_MINUTES || s.intervalMinutes > MAX_INTERVAL_MINUTES) problems.push(`The interval must be a whole number of minutes between ${MIN_INTERVAL_MINUTES} and ${MAX_INTERVAL_MINUTES}.`);
+  return problems;
+}
+function localClock(now, timeZone = BUSINESS.locale.timeZone) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t)?.value ?? "00";
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, minutes: Number(get("hour")) * 60 + Number(get("minute")) };
+}
+function currentSlot(s, now, timeZone = BUSINESS.locale.timeZone) {
+  const start = clockToMinutes(s.startTime);
+  const end = clockToMinutes(s.endTime);
+  if (start === null || end === null || reminderSettingsProblems(s).length) return null;
+  const { date, minutes } = localClock(now, timeZone);
+  if (minutes < start) return null;
+  const index = Math.floor((minutes - start) / s.intervalMinutes);
+  const atMinutes = start + index * s.intervalMinutes;
+  if (atMinutes > end) return null;
+  if (minutes - atMinutes >= Math.min(s.intervalMinutes, SLOT_GRACE_MINUTES)) return null;
+  return { date, index, atMinutes, key: `${date}_${String(index).padStart(2, "0")}` };
+}
+function slotTimes(s) {
+  const start = clockToMinutes(s.startTime);
+  const end = clockToMinutes(s.endTime);
+  if (start === null || end === null || reminderSettingsProblems(s).length) return [];
+  const out = [];
+  for (let t = start; t <= end; t += s.intervalMinutes) out.push(minutesToClock(t));
+  return out;
+}
+var taskCode = (loanCode, installmentNumber) => `${loanCode}-${String(installmentNumber).padStart(2, "0")}`;
+function taskStatus(i, today) {
+  if (i.status === "paid" || new Decimal7(i.remaining_amount).lte(0)) return "completed";
+  if (i.due_date < today) return "overdue";
+  if (new Decimal7(i.amount_paid).gt(0)) return "partially_paid";
+  return "pending";
+}
+var daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5);
+function openCollectionTasks(installments, loans, customers, today, handledIds = /* @__PURE__ */ new Set()) {
+  const loanById = new Map(loans.filter(isLiveLoan).map((l) => [l.id, l]));
+  const customerById = new Map(customers.filter((c) => !c.deleted_at).map((c) => [c.id, c]));
+  const tasks = [];
+  for (const i of installments) {
+    if (i.due_date > today || isTransferredHistory(i) || handledIds.has(i.id)) continue;
+    const status = taskStatus(i, today);
+    if (status === "completed") continue;
+    const loan = loanById.get(i.loan_id);
+    const customer = loan ? customerById.get(loan.customer_id) : void 0;
+    if (!loan || !customer) continue;
+    tasks.push({
+      id: i.id,
+      code: taskCode(loan.loan_code, i.installment_number),
+      loanId: loan.id,
+      loanCode: loan.loan_code,
+      customerId: customer.id,
+      customerName: customer.name,
+      customerMobile: customer.mobile,
+      installmentNumber: i.installment_number,
+      dueDate: i.due_date,
+      pendingAmount: toMoney(i.remaining_amount),
+      paidAmount: toMoney(i.amount_paid),
+      status,
+      partlyPaid: new Decimal7(i.amount_paid).gt(0),
+      daysOverdue: Math.max(0, daysBetween(i.due_date, today))
+    });
+  }
+  return tasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.customerName.localeCompare(b.customerName) || a.installmentNumber - b.installmentNumber);
+}
+function taskTotals(tasks) {
+  const overdue = tasks.filter((t) => t.status === "overdue");
+  return { count: tasks.length, amount: sumMoney(tasks.map((t) => t.pendingAmount)), overdueCount: overdue.length, overdueAmount: sumMoney(overdue.map((t) => t.pendingAmount)), partlyPaidCount: tasks.filter((t) => t.partlyPaid).length };
+}
+function roleReceivesReminders(s, role) {
+  return role === "Manager" ? s.notifyManager : role === "Staff" ? s.notifyStaff : s.notifyAdmin;
+}
+function formatRupees(amount) {
+  const fixed = toMoney(amount);
+  const [whole, paise] = fixed.split(".");
+  const digits = whole.replace("-", "");
+  const grouped = digits.length > 3 ? `${digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${digits.slice(-3)}` : digits;
+  return `${whole.startsWith("-") ? "-" : ""}\u20B9${grouped}${paise && paise !== "00" ? `.${paise}` : ""}`;
+}
+var REMINDER_TITLE = "Yavira Capital \u2013 Pending Collection Reminder";
+var PENDING_TASKS_URL = "/collections/pending";
+function buildReminderText(tasks) {
+  const totals = taskTotals(tasks.map((t) => ({ pendingAmount: t.pendingAmount, status: "pending", partlyPaid: false })));
+  const lines = [`You have ${tasks.length} pending collection${tasks.length === 1 ? "" : "s"}.`];
+  if (tasks.length === 1) lines.push(`${tasks[0].loanCode}, installment ${tasks[0].installmentNumber}`);
+  lines.push(`Pending Amount: ${formatRupees(totals.amount)}`, "Tap to view pending collection tasks.");
+  return { title: REMINDER_TITLE, body: lines.join("\n"), count: tasks.length, amount: totals.amount };
+}
+var DEAD_TOKEN_CODES = /* @__PURE__ */ new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token", "messaging/invalid-argument", "messaging/mismatched-credential", "UNREGISTERED", "INVALID_ARGUMENT"]);
+var isDeadTokenError = (code) => !!code && DEAD_TOKEN_CODES.has(code);
+
+// src/server/reminders.ts
+import { FieldValue } from "firebase-admin/firestore";
+var REMINDER_SETTINGS_DOC = "reminders";
+var STALE_CLAIM_MS = 10 * 6e4;
+var MAX_ATTEMPTS = 3;
+var MAX_IDS_LOGGED = 200;
+function toSettings(row) {
+  const d = DEFAULT_REMINDER_SETTINGS;
+  if (!row) return d;
+  return {
+    enabled: row.enabled ?? d.enabled,
+    startTime: row.start_time ?? d.startTime,
+    endTime: row.end_time ?? d.endTime,
+    intervalMinutes: row.interval_minutes ?? d.intervalMinutes,
+    notifyManager: row.notify_manager ?? d.notifyManager,
+    notifyStaff: row.notify_staff ?? d.notifyStaff,
+    notifyAdmin: row.notify_admin ?? d.notifyAdmin
+  };
+}
+async function loadReminderSettings(db) {
+  return toSettings((await db.collection("settings").doc(REMINDER_SETTINGS_DOC).get()).data());
+}
+var chunk = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size));
+async function getAllByIds(db, collection, ids) {
+  const out = [];
+  for (const part of chunk([...new Set(ids)], 300)) {
+    const snaps = await db.getAll(...part.map((id) => db.collection(collection).doc(id)));
+    for (const s of snaps) if (s.exists) out.push({ id: s.id, ...s.data() });
+  }
+  return out;
+}
+async function dueInstallments(db, today) {
+  const toRow = (d) => ({ id: d.id, ...d.data() });
+  try {
+    return (await db.collection("loan_installments").where("status", "in", ["unpaid", "partial"]).where("due_date", "<=", today).get()).docs.map(toRow);
+  } catch (e) {
+    if (e.code !== 9) throw e;
+    const [unpaid, partial] = await Promise.all(["unpaid", "partial"].map((s) => db.collection("loan_installments").where("status", "==", s).get()));
+    return [...unpaid.docs, ...partial.docs].map(toRow).filter((i) => i.due_date <= today);
+  }
+}
+async function loadOpenTasks(ctx, today) {
+  const installments = await dueInstallments(ctx.db, today);
+  const loans = await getAllByIds(ctx.db, "loans", installments.map((i) => i.loan_id));
+  const customers = await getAllByIds(ctx.db, "customers", loans.map((l) => l.customer_id));
+  const handled = await ctx.db.collection("reminder_tasks").where("handled", "==", true).get();
+  const handledIds = new Set(handled.docs.map((d) => d.id));
+  return { tasks: openCollectionTasks(installments, loans, customers, today, handledIds), handledIds };
+}
+async function loadRecipients(ctx, settings) {
+  const devices = (await ctx.db.collection("device_tokens").where("active", "==", true).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const byUser = /* @__PURE__ */ new Map();
+  for (const d of devices) byUser.set(d.user_id, [...byUser.get(d.user_id) ?? [], { id: d.id, token: d.token, label: d.label }]);
+  if (!byUser.size) return [];
+  const uids = [...byUser.keys()];
+  const profiles = await getAllByIds(ctx.db, "profiles", uids);
+  const prefs = new Map((await getAllByIds(ctx.db, "notification_prefs", uids)).map((p) => [p.id, p]));
+  return profiles.filter((p) => p.active && !p.deleted_at && roleReceivesReminders(settings, p.role) && prefs.get(p.id)?.hourly_reminders !== false).map((p) => ({ uid: p.id, name: p.full_name, role: p.role, tokens: byUser.get(p.id) ?? [] })).sort((a, b) => a.name.localeCompare(b.name));
+}
+async function claimNotification(ctx, id, row) {
+  const ref = ctx.db.collection("notification_log").doc(id);
+  return ctx.db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) {
+      tx.create(ref, row);
+      return 1;
+    }
+    const cur = snap.data();
+    if (cur.status === "sent") return null;
+    const stale = cur.status === "sending" && ctx.now().getTime() - Date.parse(cur.created_at) > STALE_CLAIM_MS;
+    if (cur.status === "sending" && !stale) return null;
+    if (cur.attempts >= MAX_ATTEMPTS) return null;
+    tx.update(ref, { status: "sending", attempts: cur.attempts + 1, created_at: cur.created_at, error: null });
+    return cur.attempts + 1;
+  });
+}
+async function deliver(ctx, recipient, message) {
+  if (!ctx.push) throw new CommandError("Push notifications are not available on this server.", 500);
+  const outcomes = await ctx.push.send({ tokens: recipient.tokens.map((t) => t.token), ...message });
+  const at = ctx.now().toISOString();
+  const res = { ok: 0, failed: 0, removed: 0, firstError: null };
+  const batch = ctx.db.batch();
+  for (const o of outcomes) {
+    const device = recipient.tokens.find((t) => t.token === o.token);
+    if (!device) continue;
+    const ref = ctx.db.collection("device_tokens").doc(device.id);
+    if (o.ok) {
+      res.ok++;
+      batch.update(ref, { last_success_at: at, last_error: null });
+    } else {
+      res.failed++;
+      res.firstError ??= o.errorCode ?? "unknown";
+      if (isDeadTokenError(o.errorCode)) {
+        res.removed++;
+        batch.delete(ref);
+      } else batch.update(ref, { last_error: o.errorCode ?? "unknown" });
+    }
+  }
+  await batch.commit();
+  return res;
+}
+async function runReminderSweep(ctx, trigger = "schedule") {
+  const settings = await loadReminderSettings(ctx.db);
+  const empty = { slotKey: null, tasks: 0, recipients: 0, sent: 0, failed: 0, skipped: 0 };
+  if (!settings.enabled) return { status: "disabled", ...empty };
+  const now = ctx.now();
+  const slot = currentSlot(settings, now, BUSINESS.locale.timeZone);
+  if (!slot) return { status: "outside_window", ...empty };
+  if (!ctx.push) throw new CommandError("Push notifications are not available on this server.", 500);
+  const runRef = ctx.db.collection("reminder_runs").doc(slot.key);
+  const claim = await ctx.db.runTransaction(async (tx) => {
+    const snap = await tx.get(runRef);
+    const at = now.toISOString();
+    const fresh = { slot_key: slot.key, date: slot.date, slot_index: slot.index, status: "running", trigger, tasks: 0, recipients: 0, sent: 0, failed: 0, skipped: 0, error: null, started_at: at, finished_at: null };
+    if (!snap.exists) {
+      tx.create(runRef, fresh);
+      return "go";
+    }
+    const cur = snap.data();
+    if (cur.status === "done") return "done";
+    if (cur.status === "running" && now.getTime() - Date.parse(cur.started_at) < STALE_CLAIM_MS) return "busy";
+    tx.update(runRef, { status: "running", started_at: at, finished_at: null, error: null });
+    return "go";
+  });
+  if (claim === "done") return { status: "already_done", slotKey: slot.key, tasks: 0, recipients: 0, sent: 0, failed: 0, skipped: 0 };
+  if (claim === "busy") return { status: "in_progress", slotKey: slot.key, tasks: 0, recipients: 0, sent: 0, failed: 0, skipped: 0 };
+  const summary = { status: "done", slotKey: slot.key, tasks: 0, recipients: 0, sent: 0, failed: 0, skipped: 0 };
+  try {
+    const today = todayInBusinessZone(now);
+    const recipients = await loadRecipients(ctx, settings);
+    summary.recipients = recipients.length;
+    const { tasks } = recipients.length ? await loadOpenTasks(ctx, today) : { tasks: [] };
+    summary.tasks = tasks.length;
+    const remindedTaskIds = /* @__PURE__ */ new Set();
+    if (tasks.length) {
+      const totals = taskTotals(tasks);
+      const text = buildReminderText(tasks);
+      for (const r of recipients) {
+        const id = `rem_${slot.key}_${r.uid}`;
+        const row = {
+          kind: "reminder",
+          slot_key: slot.key,
+          user_id: r.uid,
+          user_name: r.name,
+          role: r.role,
+          status: "sending",
+          attempts: 1,
+          task_count: tasks.length,
+          overdue_count: totals.overdueCount,
+          pending_amount: totals.amount,
+          task_ids: tasks.slice(0, MAX_IDS_LOGGED).map((t) => t.id),
+          devices: r.tokens.length,
+          devices_ok: 0,
+          devices_failed: 0,
+          tokens_removed: 0,
+          error: null,
+          created_at: ctx.now().toISOString(),
+          finished_at: null
+        };
+        const attempt = await claimNotification(ctx, id, row);
+        if (attempt === null) {
+          summary.skipped++;
+          continue;
+        }
+        try {
+          const out = await deliver(ctx, r, { title: text.title, body: text.body, url: PENDING_TASKS_URL, tag: "yavira-pending-collections" });
+          const ok = out.ok > 0;
+          await ctx.db.collection("notification_log").doc(id).update({ status: ok ? "sent" : "failed", devices_ok: out.ok, devices_failed: out.failed, tokens_removed: out.removed, error: ok ? null : out.firstError ?? "no device accepted the message", finished_at: ctx.now().toISOString() });
+          if (ok) {
+            summary.sent++;
+            tasks.forEach((t) => remindedTaskIds.add(t.id));
+          } else summary.failed++;
+        } catch (e) {
+          summary.failed++;
+          await ctx.db.collection("notification_log").doc(id).update({ status: "failed", error: e instanceof Error ? e.message.slice(0, 200) : "send failed", finished_at: ctx.now().toISOString() });
+        }
+      }
+      await recordReminded(ctx, tasks.filter((t) => remindedTaskIds.has(t.id)), slot);
+    }
+    summary.status = summary.failed ? "partial" : "done";
+  } catch (e) {
+    summary.status = "failed";
+    summary.error = e instanceof Error ? e.message.slice(0, 300) : "The reminder run failed.";
+  }
+  await runRef.update({ status: summary.status, tasks: summary.tasks, recipients: summary.recipients, sent: summary.sent, failed: summary.failed, skipped: summary.skipped, error: summary.error ?? null, finished_at: ctx.now().toISOString() });
+  return summary;
+}
+async function recordReminded(ctx, tasks, slot) {
+  const at = ctx.now().toISOString();
+  for (const part of chunk(tasks, 400)) {
+    const refs = part.map((t) => ctx.db.collection("reminder_tasks").doc(t.id));
+    const snaps = await ctx.db.getAll(...refs);
+    const batch = ctx.db.batch();
+    snaps.forEach((snap, i) => {
+      const cur = snap.data();
+      if (cur?.last_slot_key === slot.key) return;
+      if (!cur) {
+        const fresh = { loan_id: part[i].loanId, installment_number: part[i].installmentNumber, first_reminded_at: at, last_reminded_at: at, last_slot_key: slot.key, reminder_count: 1, handled: false, handled_at: null, handled_by: null, handled_reason: null, reopened_at: null, reopened_by: null };
+        batch.set(refs[i], fresh);
+      } else batch.update(refs[i], { first_reminded_at: cur.first_reminded_at ?? at, last_reminded_at: at, last_slot_key: slot.key, reminder_count: FieldValue.increment(1) });
+    });
+    await batch.commit();
+  }
+}
+async function setHandled(ctx, actor, rawInput, handled) {
+  requireRole(actor, ["DB_Admin", "Manager"]);
+  const input = asObject(rawInput);
+  const installmentId = reqStr(input, "installmentId", 200);
+  const reason = reqStr(input, "reason", 200);
+  if (reason.length < 5) throw new CommandError("Please give a short reason (at least 5 characters).");
+  return ctx.db.runTransaction(async (tx) => {
+    const instRef = ctx.db.collection("loan_installments").doc(installmentId);
+    const taskRef = ctx.db.collection("reminder_tasks").doc(installmentId);
+    const [inst, task] = await Promise.all([tx.get(instRef), tx.get(taskRef)]);
+    if (!inst.exists) throw new CommandError("That collection task does not exist.", 404);
+    const i = inst.data();
+    const before = task.data();
+    if (handled && i.status === "paid") throw new CommandError("This installment is already fully paid; there is nothing left to remind.");
+    if (handled === (before?.handled === true)) throw new CommandError(handled ? "Reminders for this task are already stopped." : "Reminders for this task are already running.");
+    const at = ctx.now().toISOString();
+    const patch = handled ? { handled: true, handled_at: at, handled_by: actor.uid, handled_reason: reason } : { handled: false, reopened_at: at, reopened_by: actor.uid };
+    if (before) tx.update(taskRef, patch);
+    else tx.set(taskRef, { loan_id: i.loan_id, installment_number: i.installment_number, first_reminded_at: null, last_reminded_at: null, last_slot_key: null, reminder_count: 0, handled: false, handled_at: null, handled_by: null, handled_reason: null, reopened_at: null, reopened_by: null, ...patch });
+    writeAudit(tx, ctx, auditId(ctx, handled ? "aud_task_handled" : "aud_task_reopened"), actor, "update", "reminder_tasks", installmentId, { handled: before?.handled === true, reason: before?.handled_reason ?? null }, { handled, reason, loan_id: i.loan_id, installment_number: i.installment_number });
+    return { installmentId, handled };
+  });
+}
+var markTaskHandled = (ctx, actor, input) => setHandled(ctx, actor, input, true);
+var reopenTask = (ctx, actor, input) => setHandled(ctx, actor, input, false);
+
+// src/server/notifications.ts
+var MAX_DEVICES_PER_USER = 10;
+var TEST_COOLDOWN_MS = 2e4;
+var deviceId = (token) => createHash2("sha256").update(token).digest("hex").slice(0, 40);
+var bool = (input, key) => {
+  if (typeof input[key] !== "boolean") throw new CommandError(`${key} must be true or false.`);
+  return input[key];
+};
+async function registerDevice(ctx, actor, rawInput) {
+  const input = asObject(rawInput);
+  const token = reqStr(input, "token", 4096);
+  if (token.length < 50 || !/^[A-Za-z0-9_\-:.]+$/.test(token)) throw new CommandError("That does not look like a valid notification token.");
+  const label = str(input, "label", { max: 60 }) ?? "Browser";
+  const id = deviceId(token);
+  const now = ctx.now().toISOString();
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("device_tokens").doc(id);
+    const prefRef = ctx.db.collection("notification_prefs").doc(actor.uid);
+    const own = ctx.db.collection("device_tokens").where("user_id", "==", actor.uid);
+    const [snap, prefSnap, mine] = await Promise.all([tx.get(ref), tx.get(prefRef), tx.get(own)]);
+    if (snap.exists) tx.update(ref, { user_id: actor.uid, label, active: true, last_seen_at: now, last_error: null });
+    else {
+      if (mine.size >= MAX_DEVICES_PER_USER) throw new CommandError(`You already have ${MAX_DEVICES_PER_USER} devices registered. Remove one you no longer use first.`);
+      const row = { user_id: actor.uid, token, label, active: true, created_at: now, last_seen_at: now, last_success_at: null, last_error: null };
+      tx.create(ref, row);
+    }
+    let reminders = true;
+    if (prefSnap.exists) reminders = prefSnap.data().hourly_reminders !== false;
+    else tx.create(prefRef, { user_id: actor.uid, hourly_reminders: true, updated_at: now });
+    return { deviceId: id, reminders };
+  });
+}
+async function removeDevice(ctx, actor, rawInput) {
+  const id = reqStr(asObject(rawInput), "deviceId", 80);
+  const ref = ctx.db.collection("device_tokens").doc(id);
+  return ctx.db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { removed: false };
+    if (snap.data().user_id !== actor.uid) throw new CommandError("That device is not yours.", 403);
+    tx.delete(ref);
+    return { removed: true };
+  });
+}
+async function setMyReminderPreference(ctx, actor, rawInput) {
+  const enabled = bool(asObject(rawInput), "enabled");
+  await ctx.db.collection("notification_prefs").doc(actor.uid).set({ user_id: actor.uid, hourly_reminders: enabled, updated_at: ctx.now().toISOString() }, { merge: true });
+  return { reminders: enabled };
+}
+async function myNotificationState(ctx, actor) {
+  const [settings, prefSnap, devSnap] = await Promise.all([
+    loadReminderSettings(ctx.db),
+    ctx.db.collection("notification_prefs").doc(actor.uid).get(),
+    ctx.db.collection("device_tokens").where("user_id", "==", actor.uid).get()
+  ]);
+  const devices = devSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at));
+  return {
+    reminders: prefSnap.data()?.hourly_reminders !== false,
+    roleEnabled: roleReceivesReminders(settings, actor.role),
+    remindersEnabled: settings.enabled,
+    window: { startTime: settings.startTime, endTime: settings.endTime, intervalMinutes: settings.intervalMinutes, times: slotTimes(settings) },
+    pushAvailable: !!ctx.push,
+    devices: devices.map((d) => ({ id: d.id, label: d.label, createdAt: d.created_at, lastSeenAt: d.last_seen_at, lastSuccessAt: d.last_success_at, lastError: d.last_error }))
+  };
+}
+async function sendTestNotification(ctx, actor) {
+  if (!ctx.push) throw new CommandError("Push notifications are not available on this server yet.", 500);
+  const prefRef = ctx.db.collection("notification_prefs").doc(actor.uid);
+  const now = ctx.now();
+  const last = (await prefRef.get()).data()?.last_test_at;
+  if (last && now.getTime() - Date.parse(last) < TEST_COOLDOWN_MS) throw new CommandError("A test was just sent. Please wait a few seconds and try again.", 429);
+  const devSnap = await ctx.db.collection("device_tokens").where("user_id", "==", actor.uid).where("active", "==", true).get();
+  if (devSnap.empty) throw new CommandError("No device is registered for you yet. Turn on notifications on this device first.");
+  await prefRef.set({ user_id: actor.uid, last_test_at: now.toISOString() }, { merge: true });
+  const tokens = devSnap.docs.map((d) => ({ id: d.id, token: d.data().token, label: d.data().label }));
+  const out = await deliver(ctx, { uid: actor.uid, name: actor.fullName, role: actor.role, tokens }, { title: "Yavira Capital \u2013 Test notification", body: "Notifications are working on this device.", url: "/notifications", tag: "yavira-test" });
+  const log = {
+    kind: "test",
+    slot_key: null,
+    user_id: actor.uid,
+    user_name: actor.fullName,
+    role: actor.role,
+    status: out.ok > 0 ? "sent" : "failed",
+    attempts: 1,
+    task_count: 0,
+    overdue_count: 0,
+    pending_amount: "0.00",
+    task_ids: [],
+    devices: tokens.length,
+    devices_ok: out.ok,
+    devices_failed: out.failed,
+    tokens_removed: out.removed,
+    error: out.ok > 0 ? null : out.firstError,
+    created_at: now.toISOString(),
+    finished_at: ctx.now().toISOString()
+  };
+  await ctx.db.collection("notification_log").doc(auditId(ctx, "test")).create(log);
+  return { sent: out.ok, failed: out.failed, removed: out.removed, error: out.firstError };
+}
+async function updateReminderSettings(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const next = {
+    enabled: bool(input, "enabled"),
+    startTime: reqStr(input, "startTime", 5),
+    endTime: reqStr(input, "endTime", 5),
+    intervalMinutes: Number(input.intervalMinutes),
+    notifyManager: bool(input, "notifyManager"),
+    notifyStaff: bool(input, "notifyStaff"),
+    notifyAdmin: bool(input, "notifyAdmin")
+  };
+  const problems = reminderSettingsProblems(next);
+  if (problems.length) throw new CommandError(problems.join(" "));
+  const row = (s, by, at) => ({ enabled: s.enabled, start_time: s.startTime, end_time: s.endTime, interval_minutes: s.intervalMinutes, notify_manager: s.notifyManager, notify_staff: s.notifyStaff, notify_admin: s.notifyAdmin, updated_at: at, updated_by: by });
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("settings").doc(REMINDER_SETTINGS_DOC);
+    const snap = await tx.get(ref);
+    const before = snap.exists ? toSettings(snap.data()) : DEFAULT_REMINDER_SETTINGS;
+    if (snap.exists && JSON.stringify(before) === JSON.stringify(next)) return before;
+    const at = ctx.now().toISOString();
+    tx.set(ref, row(next, actor.uid, at));
+    const strip2 = ({ updated_at: _a, updated_by: _b, ...rest }) => rest;
+    writeAudit(tx, ctx, auditId(ctx, "aud_reminder_settings"), actor, "settings_change", "settings", REMINDER_SETTINGS_DOC, strip2(row(before, null, at)), strip2(row(next, null, at)));
+    return next;
+  });
+}
+async function listNotificationHistory(ctx, actor) {
+  requireRole(actor, ["DB_Admin"]);
+  const [runs, deliveries] = await Promise.all([
+    ctx.db.collection("reminder_runs").orderBy("started_at", "desc").limit(40).get(),
+    ctx.db.collection("notification_log").orderBy("created_at", "desc").limit(100).get()
+  ]);
+  return {
+    runs: runs.docs.map((d) => ({ id: d.id, ...d.data() })),
+    deliveries: deliveries.docs.map((d) => ({ id: d.id, ...d.data() }))
+  };
+}
+async function runReminderCheckNow(ctx, actor) {
+  requireRole(actor, ["DB_Admin"]);
+  const settings = await loadReminderSettings(ctx.db);
+  const summary = await runReminderSweep(ctx, "manual");
+  await ctx.db.runTransaction(async (tx) => {
+    writeAudit(tx, ctx, auditId(ctx, "aud_reminder_run"), actor, "create", "notifications", summary.slotKey, null, { trigger: "manual", status: summary.status, tasks: summary.tasks, recipients: summary.recipients, sent: summary.sent, failed: summary.failed });
+  });
+  const slot = currentSlot(settings, ctx.now(), BUSINESS.locale.timeZone);
+  return { ...summary, window: slot ? slot.key : `${settings.startTime}-${settings.endTime}` };
+}
+
+// src/server/ledger.ts
+import Decimal8 from "decimal.js";
 var MANUAL_KINDS = {
   owner_capital: "additional_capital",
   other_income: "other_income",
@@ -2349,7 +2870,7 @@ async function recordManualLedgerEntry(ctx, actor, rawInput) {
     const guard = kind === "owner_drawing" ? await reserveCounter(tx, ctx.db, "drawing_guard") : null;
     if (kind === "owner_drawing" && !BUSINESS.drawingsMayBreachReserve) {
       const rows = (await tx.get(ctx.db.collection("capital_transactions").where("capital_pool_id", "==", pool.id))).docs.map((d) => ({ id: d.id, ...d.data() }));
-      const cashAfter = new Decimal7(computeBusinessCash(rows, pool.id)).minus(amount);
+      const cashAfter = new Decimal8(computeBusinessCash(rows, pool.id)).minus(amount);
       if (cashAfter.lessThan(pool.minimum_reserve)) {
         throw new CommandError(`This drawing would take Business Cash to ${cashAfter.toFixed(2)}, below the minimum reserve of ${pool.minimum_reserve}. Nothing was saved.`, 409);
       }
@@ -2447,7 +2968,17 @@ var COMMANDS = {
   listClientErrors,
   exportCollectionPage,
   importCustomers,
-  importLoans
+  importLoans,
+  registerDevice,
+  removeDevice,
+  setMyReminderPreference,
+  myNotificationState,
+  sendTestNotification,
+  updateReminderSettings,
+  listNotificationHistory,
+  runReminderCheckNow,
+  markTaskHandled,
+  reopenTask
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;
@@ -2484,11 +3015,11 @@ async function handleCommandRequest(req, deps) {
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   try {
-    const { db, auth } = getAdmin();
+    const { db, auth, push } = getAdmin();
     const out = await handleCommandRequest(
       { method: req.method, headers: req.headers, body: req.body },
       {
-        ctx: { db, auth, now: () => /* @__PURE__ */ new Date() },
+        ctx: { db, auth, push, now: () => /* @__PURE__ */ new Date() },
         // checkRevoked=true: a password reset, disable or delete ends the user's sessions immediately, not after the token's hour is up
         verifyToken: async (t) => (await auth.verifyIdToken(t, true)).uid,
         log: (m, e) => console.error(m, e)

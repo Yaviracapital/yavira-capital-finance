@@ -14,6 +14,8 @@ import { consolidateLoans, reverseConsolidation } from './consolidation'
 import { listClientErrors, reportClientError } from './clientErrors'
 import { exportCollectionPage } from './backup'
 import { importCustomers, importLoans } from './importData'
+import { listNotificationHistory, myNotificationState, registerDevice, removeDevice, runReminderCheckNow, sendTestNotification, setMyReminderPreference, updateReminderSettings } from './notifications'
+import { markTaskHandled, reopenTask } from './reminders'
 import { recordManualLedgerEntry, reverseManualLedgerEntry, setMinimumReserve } from './ledger'
 
 type Handler = (ctx: ServerContext, actor: Actor, input: unknown) => Promise<unknown>
@@ -50,6 +52,16 @@ export const COMMANDS: Record<string, Handler> = {
   exportCollectionPage,
   importCustomers,
   importLoans,
+  registerDevice,
+  removeDevice,
+  setMyReminderPreference,
+  myNotificationState,
+  sendTestNotification,
+  updateReminderSettings,
+  listNotificationHistory,
+  runReminderCheckNow,
+  markTaskHandled,
+  reopenTask,
 }
 
 export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown): Promise<unknown> {

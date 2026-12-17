@@ -16,7 +16,7 @@ const results = []
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  -> ${detail}`}`) }
 let browser
 try {
-  browser = await chromium.launch()
+  browser = await chromium.launch({ channel: 'chromium' }) // the new headless mode: the old one never allows notifications
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
   await page.goto(BASE, { waitUntil: 'networkidle' })
@@ -34,6 +34,39 @@ try {
   await ctx.setOffline(false)
   await page.goto(BASE, { waitUntil: 'networkidle' })
   check('Back online, the app loads normally again', (await page.locator('h1:has-text("You are offline")').count()) === 0)
+
+  // Push notifications with the app CLOSED: close every page of the app, then have the browser deliver a push message to the service worker
+  // (the same thing the push service does when Firebase Cloud Messaging sends a reminder) and look at the notification it shows.
+  await ctx.grantPermissions(['notifications'], { origin: BASE })
+  const finder = await ctx.newPage()
+  const cdp = await ctx.newCDPSession(finder)
+  const regs = []
+  cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => regs.push(...e.registrations))
+  await cdp.send('ServiceWorker.enable')
+  for (let i = 0; i < 20 && !regs.length; i++) await finder.waitForTimeout(250)
+  const reg = regs.find((r) => r.scopeURL === `${BASE}/`)
+  await page.close() // Yavira is now closed: only the service worker remains
+  check('Found the registered service worker to deliver a push to', !!reg, JSON.stringify(regs))
+  const push = (data) => cdp.send('ServiceWorker.deliverPushMessage', { origin: BASE, registrationId: reg.registrationId, data: JSON.stringify(data) })
+  const shown = async () => {
+    for (let i = 0; i < 40; i++) {
+      const sw = ctx.serviceWorkers().find((w) => w.url().endsWith('/sw.js'))
+      if (sw) { const list = await sw.evaluate(async () => (await self.registration.getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, url: n.data && n.data.url, icon: n.icon }))).catch(() => []); if (list.length) return list }
+      await finder.waitForTimeout(250)
+    }
+    return []
+  }
+  await push({ data: { title: 'Yavira Capital – Pending Collection Reminder', body: 'You have 2 pending collections.\nPending Amount: ₹3,000\nTap to view pending collection tasks.', url: '/collections/pending', tag: 'yavira-pending-collections' }, from: '1', fcmMessageId: 'm1' })
+  const first = await shown()
+  check('With the app closed, a push message shows the reminder notification (title, amount text, icon)', first.length === 1 && first[0].title === 'Yavira Capital – Pending Collection Reminder' && first[0].body.includes('You have 2 pending collections.') && first[0].body.includes('₹3,000') && first[0].icon.endsWith('/brand/yavira-symbol-192.png'), JSON.stringify(first))
+  check('Tapping it is set to open the pending-collections screen', first[0]?.url === '/collections/pending', JSON.stringify(first))
+  await push({ data: { title: 'Yavira Capital – Pending Collection Reminder', body: 'You have 1 pending collection.', url: '/collections/pending', tag: 'yavira-pending-collections' } })
+  await finder.waitForTimeout(1200)
+  const second = await shown()
+  check('The next hourly reminder replaces the previous one on the phone instead of stacking', second.length === 1 && second[0].body.includes('You have 1 pending collection.'), JSON.stringify(second))
+  await push({ notification: { title: 'Plain shape', body: 'Notification-style payload' }, data: { tag: 'other' } })
+  await finder.waitForTimeout(1200)
+  check('A notification-style push payload is shown too', (await shown()).some((n) => n.title === 'Plain shape'))
 } catch (e) {
   check('PWA check ran without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
 } finally {

@@ -15,7 +15,9 @@
     "build:api": "node scripts/buildApi.mjs",
     "e2e:smoke": "firebase emulators:exec --only firestore,auth --project demo-yavira-capital \"node scripts/e2eSmoke.mjs\"",
     "check:setup": "node scripts/checkSetup.mjs",
-    "check:pwa": "node scripts/checkPwa.mjs"
+    "check:pwa": "node scripts/checkPwa.mjs",
+    "build:functions": "node scripts/buildFunctions.mjs",
+    "deploy:functions": "firebase deploy --only functions,firestore:rules,firestore:indexes --project yavira-capital"
   },
   "dependencies": {
     "decimal.js": "^10.4.3",
@@ -31,6 +33,7 @@
     "@vercel/node": "^3.2.24",
     "@vitejs/plugin-react": "^4.3.1",
     "esbuild": "^0.21.5",
+    "firebase-functions": "^7.4.1",
     "firebase-tools": "^15.28.1",
     "typescript": "^5.5.4",
     "vite": "^5.4.2",

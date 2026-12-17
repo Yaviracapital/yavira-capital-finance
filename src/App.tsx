@@ -27,6 +27,8 @@ const AgeingReportPage = lazy(() => import('./pages/reports/AgeingReportPage').t
 const EfficiencyReportPage = lazy(() => import('./pages/reports/EfficiencyReportPage').then((m) => ({ default: m.EfficiencyReportPage })))
 const CollectorsReportPage = lazy(() => import('./pages/reports/CollectorsReportPage').then((m) => ({ default: m.CollectorsReportPage })))
 const ForecastReportPage = lazy(() => import('./pages/reports/ForecastReportPage').then((m) => ({ default: m.ForecastReportPage })))
+const PendingCollectionsPage = lazy(() => import('./pages/collections/PendingCollectionsPage').then((m) => ({ default: m.PendingCollectionsPage })))
+const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
 const ImportPage = lazy(() => import('./pages/import/ImportPage').then((m) => ({ default: m.ImportPage })))
 const CollectionsPage = lazy(() => import('./pages/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })))
 const ReceiptPage = lazy(() => import('./pages/receipts/ReceiptPage').then((m) => ({ default: m.ReceiptPage })))
@@ -69,6 +71,8 @@ export default function App() {
             <Route path="/loans/:id/correct-schedule" element={<RequireRole module="loans" action="update"><CorrectSchedulePage /></RequireRole>} />
             <Route path="/loans/:id/statement" element={<RequireRole module="loans"><LoanStatementPage /></RequireRole>} />
             <Route path="/loans/:id" element={<RequireRole module="loans"><LoanDetailPage /></RequireRole>} />
+            <Route path="/collections/pending" element={<RequireRole module="collections"><PendingCollectionsPage /></RequireRole>} />
+            <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/collections/calendar" element={<RequireRole module="collections"><CollectionCalendarPage /></RequireRole>} />
             <Route path="/collections" element={<RequireRole module="collections"><CollectionsPage /></RequireRole>} />
             <Route path="/expenses" element={<RequireRole module="expenses"><ExpensesPage /></RequireRole>} />
