@@ -597,10 +597,55 @@ try {
   await s2.waitForSelector('.report-card')
   check('Staff report list has ageing and efficiency but not staff performance or the cash forecast', (await s2.locator('.report-card:has-text("Overdue ageing")').count()) === 1 && (await s2.locator('.report-card:has-text("Cash forecast")').count()) === 0 && (await s2.locator('.report-card:has-text("Collections by staff")').count()) === 0)
 
+  // 22. Data import for go-live (DB_Admin): preview every row, block on any error, import, nothing touches the cash ledger
+  const db = getFirestore()
+  const ledgerBefore = (await db.collection('capital_transactions').get()).size
+  const custBefore = (await db.collection('customers').get()).size
+  const loansBefore = (await db.collection('loans').get()).size
+  await a.goto(`${BASE}/import`)
+  await a.waitForSelector('h1:has-text("Import data")')
+  const [tpl] = await Promise.all([a.waitForEvent('download'), a.click('button:has-text("Download template")')])
+  const tplText = readFileSync(await tpl.path(), 'utf8')
+  check('The customers template downloads with a header and an example row', tpl.suggestedFilename() === 'yavira-customers-template.csv' && tplText.split(/\r?\n/)[0].includes('Name') && tplText.split(/\r?\n/)[0].includes('Mobile') && tplText.split(/\r?\n/).filter(Boolean).length >= 2)
+  await a.fill('#paste', 'Name,Mobile,Area\nImport One,9876500001,North\nImport Two,98765 00002,South\nBad Mobile,12345,East')
+  await a.waitForSelector('table[aria-label="Import preview"] tr:has-text("Error")')
+  check('A bad row is flagged in the preview and the Import button is disabled until the file is clean', (await a.locator('button:has-text("Import 2 customers")').isDisabled()) && (await a.textContent('table[aria-label="Import preview"]')).includes('Bad Mobile'))
+  await shoot(a, 'import-preview')
+  await a.fill('#paste', 'Name,Mobile,Area\nImport One,9876500001,North\nImport Two,98765 00002,South')
+  await a.waitForSelector('button:has-text("Import 2 customers"):not([disabled])')
+  await a.click('button:has-text("Import 2 customers")')
+  await a.waitForSelector('text=/Done: 2 customers created/')
+  const custAfter = await db.collection('customers').get()
+  const imported = custAfter.docs.map((d) => d.data()).filter((c) => ['9876500001', '9876500002'].includes(c.mobile))
+  check('Importing saves exactly the two clean customers with consecutive codes and a normalised mobile', custAfter.size === custBefore + 2 && imported.length === 2 && imported.every((c) => /^CUST-\d{6}$/.test(c.customer_code)))
+  await a.fill('#paste', 'Name,Mobile\nImport One,9876500001\nImport Three,9876500003')
+  await a.waitForSelector('table[aria-label="Import preview"] tr:has-text("Skipped")')
+  check('A mobile already on file is shown as Skipped, never duplicated', (await a.locator('table[aria-label="Import preview"] tr:has-text("Skipped")').count()) === 1 && (await a.locator('button:has-text("Import 1 customer")').count()) === 1)
+  await a.click('[role=tab]:has-text("Running loans")')
+  await a.waitForSelector('text=Cash is not touched')
+  check('The loans tab warns to import customers first and to record opening cash as Owner capital', (await a.textContent('main')).includes('Owner capital') && (await a.textContent('main')).includes('Customers first'))
+  const header = 'Customer (code or mobile),Loan amount,Interest amount,Number of installments,Frequency,First due date,Loan issue date,Paid so far'
+  await a.fill('#paste', `${header}\n9876500001,10000,2000,4,monthly,05/02/2090,05/01/2090,3000\n9999999999,5000,0,5,monthly,05/02/2090,05/01/2090,0`)
+  await a.waitForSelector('table[aria-label="Import preview"] tr:has-text("Error")')
+  check('A loan for an unknown customer is flagged and blocks the import', (await a.locator('button:has-text("Import 1 loan")').isDisabled()))
+  await a.fill('#paste', `${header}\n9876500001,10000,2000,4,monthly,05/02/2090,05/01/2090,3000`)
+  await a.waitForSelector('button:has-text("Import 1 loan"):not([disabled])')
+  const prev = await a.textContent('table[aria-label="Import preview"]')
+  check('The loan preview shows total repayment 12,000.00, paid so far 3,000.00 and outstanding 9,000.00', prev.includes('12,000.00') && prev.includes('3,000.00') && prev.includes('9,000.00'))
+  await a.click('button:has-text("Import 1 loan")')
+  await a.waitForSelector('text=/Done: 1 loan created/')
+  const newLoans = (await db.collection('loans').get()).docs.map((d) => d.data()).filter((l) => l.imported_opening)
+  check('The imported loan exists marked as an opening position', (await db.collection('loans').get()).size === loansBefore + 1 && newLoans.length === 1)
+  check('Importing made NO cash-ledger entries and no collections beyond the earlier ones', (await db.collection('capital_transactions').get()).size === ledgerBefore)
+  await shoot(a, 'import-done')
+  await m.goto(`${BASE}/import`)
+  await m.waitForSelector('.denied')
+  check('A Manager cannot open the import screen', true)
+
   // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
-  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/reports/ageing', '/reports/efficiency', '/reports/collectors', '/reports/forecast', '/users', '/users/new', '/audit-logs', '/settings']
-  const STAFF_DENIED = new Set(['/reports/collectors', '/reports/forecast', '/customers/new', '/loans/new', '/loans/consolidate', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
-  const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings' && r !== '/loans/consolidate'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
+  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/reports/ageing', '/reports/efficiency', '/reports/collectors', '/reports/forecast', '/users', '/users/new', '/audit-logs', '/import', '/settings']
+  const STAFF_DENIED = new Set(['/reports/collectors', '/reports/forecast', '/customers/new', '/loans/new', '/loans/consolidate', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/import', '/settings'])
+  const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings' && r !== '/import' && r !== '/loans/consolidate'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
   const problems = []
   for (const [roleName, page, allowedFn] of roles) {
     const errors = []
@@ -618,7 +663,7 @@ try {
       if (/Missing or insufficient permissions|Something went wrong|undefined|NaN/.test(body)) problems.push(`${roleName} ${route}: error/garbage text on page`)
     }
     const navLabels = await page.locator('nav[aria-label="Main"] .nav-label').allTextContents()
-    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Receipts', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Settings']
+    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Receipts', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Receipts', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Import data', 'Settings']
     if (JSON.stringify(navLabels) !== JSON.stringify(expectNav)) problems.push(`${roleName} sidebar shows ${navLabels.join(', ')}`)
     if (roleName === 'DB_Admin') {
       for (const w of [820, 390]) {

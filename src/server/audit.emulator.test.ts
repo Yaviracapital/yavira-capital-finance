@@ -50,6 +50,9 @@ describe('every state-changing command writes an audit entry', () => {
     await run('setInstallmentPenalty', 'loan_installments', { installmentId: installments[1].id, penaltyAmount: '250' })
     await run('setInstallmentPenalty', 'loan_installments', { installmentId: installments[1].id, penaltyAmount: '0' })
     await run('correctLoanSchedule', 'loans', { requestId: rid(), loanId: loan.id, baseVersion: 1, reason: 'customer asked', lines: [{ installmentId: installments[0].id, dueDate: '2027-03-05', amount: '10000.00' }, { installmentId: installments[1].id, dueDate: '2027-04-05', amount: '10000.00' }, { installmentId: installments[2].id, dueDate: '2027-05-05', amount: '16000.00' }] })
+    // go-live import: a customer, then a running loan for them
+    await run('importCustomers', 'imports', { requestId: rid(), rows: [{ index: 0, values: { name: 'Imported One', mobile: '9000000011' } }] })
+    await run('importLoans', 'imports', { requestId: rid(), rows: [{ index: 0, values: { customer: '9000000011', loanAmount: '1000', interestAmount: '0', installments: '2', frequency: 'monthly', firstDueDate: '05/04/2027', issueDate: '05/03/2027', paidSoFar: '0' } }] })
     // consolidation: roll two fresh loans of a second customer into one, then undo it (both must leave audit entries)
     const c2 = await run<{ id: string }>('createCustomer', 'customers', { requestId: rid(), name: 'Anu', mobile: '9876543211' })
     const r1 = await runCommand(ctx(), admin, 'createLoan', { requestId: rid(), customerId: c2.id, loanAmount: '1000.00', interestAmount: '0', numberOfInstallments: 1, repaymentFrequency: 'monthly', startDate: '2027-03-31', loanIssueDate: '2027-02-01' }) as { loan: { id: string } }

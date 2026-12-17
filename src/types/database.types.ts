@@ -93,6 +93,8 @@ export interface LoanRow {
   /** Rolled-over loan only: the new loan that replaced it. Its status is then 'consolidated' (never derived). */
   consolidated_into?: string | null
   consolidation_id?: string
+  /** Entered from a go-live import file as a running loan (its earlier payments are opening history, not cash events). */
+  imported_opening?: boolean
   created_by: string | null
   created_at: string
   updated_at: string

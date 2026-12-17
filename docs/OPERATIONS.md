@@ -61,3 +61,7 @@ Use it to try risky changes, train staff, and rehearse restores without touching
 The app opens full screen with the Yavira icon, and shortcuts for the Collection calendar and Receipts. It always shows live figures: with no
 connection it shows a short "You are offline" page instead of old numbers. Updates arrive on their own the next time the app opens.
 To check the offline behaviour after a change: `npm run build && npm run check:pwa`.
+
+## 8. Moving existing data in
+
+See [IMPORT.md](IMPORT.md): customers and running loans from a CSV, with a preview of every row before anything is saved.

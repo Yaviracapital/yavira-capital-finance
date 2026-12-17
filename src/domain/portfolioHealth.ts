@@ -79,7 +79,7 @@ export function buildAgeing(open: Open[], loans: LoanRow[], customers: CustomerR
 export interface EfficiencyMonth { key: string; label: string; scheduled: Money; collected: Money; rate: string | null; isCurrent: boolean }
 
 /** For each month: installments due in it, and how much of them has been paid so far. Loans rolled into a consolidation and its history rows are left out. */
-export function buildEfficiency(slots: MonthSlot[], installments: Pick<LoanInstallmentRow, 'loan_id' | 'due_date' | 'installment_amount' | 'amount_paid' | 'consolidation_transfer_paid_amount'>[], loans: LoanRow[], today: string): EfficiencyMonth[] {
+export function buildEfficiency(slots: MonthSlot[], installments: Pick<LoanInstallmentRow, 'loan_id' | 'due_date' | 'installment_amount' | 'amount_paid' | 'consolidation_transfer_paid_amount' | 'status'>[], loans: LoanRow[], today: string): EfficiencyMonth[] {
   const live = new Set(loans.filter(isLiveLoan).map((l) => l.id))
   const usable = installments.filter((i) => live.has(i.loan_id) && !isTransferredHistory(i))
   return slots.map((s) => {

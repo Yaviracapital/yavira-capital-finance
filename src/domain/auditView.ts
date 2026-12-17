@@ -67,6 +67,8 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
     }
     case 'capital_pools':
       return { title: `Changed the minimum cash reserve to ${money(n, 'minimum_reserve')}`.trim(), link: null }
+    case 'imports':
+      return { title: n && n.kind === 'loans' ? `Imported ${n.created} running loan${n.created === 1 ? '' : 's'} (${Array.isArray(n.codes) && n.codes.length ? `${n.codes[0]}${n.codes.length > 1 ? ` to ${n.codes[n.codes.length - 1]}` : ''}` : 'none'})` : `Imported ${n?.created ?? 0} customer${n?.created === 1 ? '' : 's'}`, link: n && n.kind === 'loans' ? '/loans' : '/customers' }
     case 'backup':
       return { title: 'Downloaded a full data backup', link: '/settings' }
     case 'settings':

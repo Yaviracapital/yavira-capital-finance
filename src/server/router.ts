@@ -13,6 +13,7 @@ import { updateBusinessProfile } from './settings'
 import { consolidateLoans, reverseConsolidation } from './consolidation'
 import { listClientErrors, reportClientError } from './clientErrors'
 import { exportCollectionPage } from './backup'
+import { importCustomers, importLoans } from './importData'
 import { recordManualLedgerEntry, reverseManualLedgerEntry, setMinimumReserve } from './ledger'
 
 type Handler = (ctx: ServerContext, actor: Actor, input: unknown) => Promise<unknown>
@@ -47,6 +48,8 @@ export const COMMANDS: Record<string, Handler> = {
   reportClientError,
   listClientErrors,
   exportCollectionPage,
+  importCustomers,
+  importLoans,
 }
 
 export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown): Promise<unknown> {
