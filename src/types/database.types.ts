@@ -451,3 +451,69 @@ export interface ReminderRunRow {
   started_at: string
   finished_at: string | null
 }
+
+// ---------------------------------------------------------------------------------------
+// Google Calendar sync. All server-only except `settings/calendar` (readable by signed-in staff, like the other settings).
+// ---------------------------------------------------------------------------------------
+export type CalendarConnectionStatus = 'connected' | 'needs_reconnect'
+/** One per user who connected their own Google account. The refresh token is stored ENCRYPTED and never leaves the server. */
+export interface CalendarConnectionRow {
+  user_id: string
+  google_email: string
+  google_sub: string
+  status: CalendarConnectionStatus
+  /** AES-256-GCM, bound to this user id (see calendarCrypto.ts); never returned to a browser. */
+  refresh_token_enc: string
+  scope: string
+  auto_sync: boolean
+  /** Minutes before the event for the pop-up reminder; null = no reminder. */
+  reminder_minutes: number | null
+  connected_at: string
+  last_sync_at: string | null
+  last_success_at: string | null
+  last_error: string | null
+  /** A sync run holds this until it ends (or it expires), so two runs never overlap. */
+  lock_until: string | null
+}
+
+export type CalendarEventState = 'open' | 'done'
+/** The Google event for one collection task in one user's calendar. Doc id = `${installmentId}__${userId}`. */
+export interface CalendarEventRow {
+  task_id: string
+  user_id: string
+  google_event_id: string
+  /** 0 normally; +1 each time the person deleted our event in Google and a fresh one had to be made. */
+  generation: number
+  state: CalendarEventState
+  due_date: string
+  hash: string
+  attempts: number
+  last_error: string | null
+  updated_at: string
+}
+
+export interface CalendarSyncLogRow {
+  user_id: string
+  user_name: string
+  trigger: 'schedule' | 'manual' | 'connect' | 'disconnect'
+  status: 'ok' | 'partial' | 'error' | 'needs_reconnect'
+  created: number
+  updated: number
+  completed: number
+  deleted: number
+  failed: number
+  remaining: number
+  error: string | null
+  started_at: string
+  finished_at: string
+}
+
+export interface CalendarSettingsRow {
+  enabled: boolean
+  lookahead_days: number
+  completed_policy: 'mark' | 'delete'
+  event_time: string
+  event_minutes: number
+  updated_at: string
+  updated_by: string | null
+}

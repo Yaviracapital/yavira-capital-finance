@@ -2403,34 +2403,38 @@ function taskStatus(i, today) {
   if (new Decimal7(i.amount_paid).gt(0)) return "partially_paid";
   return "pending";
 }
+function collectionTaskOf(i, loan, customer, today) {
+  return {
+    id: i.id,
+    code: taskCode(loan.loan_code, i.installment_number),
+    loanId: loan.id,
+    loanCode: loan.loan_code,
+    customerId: customer.id,
+    customerCode: customer.customer_code,
+    customerName: customer.name,
+    customerMobile: customer.mobile,
+    installmentNumber: i.installment_number,
+    dueDate: i.due_date,
+    installmentAmount: toMoney(i.installment_amount),
+    pendingAmount: toMoney(i.remaining_amount),
+    paidAmount: toMoney(i.amount_paid),
+    status: taskStatus(i, today),
+    partlyPaid: new Decimal7(i.amount_paid).gt(0),
+    daysOverdue: Math.max(0, daysBetween(i.due_date, today))
+  };
+}
 var daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5);
-function openCollectionTasks(installments, loans, customers, today, handledIds = /* @__PURE__ */ new Set()) {
+function openCollectionTasks(installments, loans, customers, today, handledIds = /* @__PURE__ */ new Set(), through = today) {
   const loanById = new Map(loans.filter(isLiveLoan).map((l) => [l.id, l]));
   const customerById = new Map(customers.filter((c) => !c.deleted_at).map((c) => [c.id, c]));
   const tasks = [];
   for (const i of installments) {
-    if (i.due_date > today || isTransferredHistory(i) || handledIds.has(i.id)) continue;
-    const status = taskStatus(i, today);
-    if (status === "completed") continue;
+    if (i.due_date > through || isTransferredHistory(i) || handledIds.has(i.id)) continue;
+    if (taskStatus(i, today) === "completed") continue;
     const loan = loanById.get(i.loan_id);
     const customer = loan ? customerById.get(loan.customer_id) : void 0;
     if (!loan || !customer) continue;
-    tasks.push({
-      id: i.id,
-      code: taskCode(loan.loan_code, i.installment_number),
-      loanId: loan.id,
-      loanCode: loan.loan_code,
-      customerId: customer.id,
-      customerName: customer.name,
-      customerMobile: customer.mobile,
-      installmentNumber: i.installment_number,
-      dueDate: i.due_date,
-      pendingAmount: toMoney(i.remaining_amount),
-      paidAmount: toMoney(i.amount_paid),
-      status,
-      partlyPaid: new Decimal7(i.amount_paid).gt(0),
-      daysOverdue: Math.max(0, daysBetween(i.due_date, today))
-    });
+    tasks.push(collectionTaskOf(i, loan, customer, today));
   }
   return tasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.customerName.localeCompare(b.customerName) || a.installmentNumber - b.installmentNumber);
 }
@@ -2837,6 +2841,581 @@ async function runReminderCheckNow(ctx, actor) {
   return { ...summary, window: slot ? slot.key : `${settings.startTime}-${settings.endTime}` };
 }
 
+// src/domain/calendarEvents.ts
+var DEFAULT_CALENDAR_SETTINGS = { enabled: true, lookaheadDays: 7, completedPolicy: "mark", eventTime: "09:00", eventMinutes: 30 };
+var MAX_LOOKAHEAD_DAYS = 60;
+var REMINDER_CHOICES = [
+  { minutes: null, label: "No reminder" },
+  { minutes: 10, label: "10 minutes before" },
+  { minutes: 30, label: "30 minutes before" },
+  { minutes: 60, label: "1 hour before" },
+  { minutes: 120, label: "2 hours before" },
+  { minutes: 1440, label: "1 day before" }
+];
+var DEFAULT_REMINDER_MINUTES = 30;
+function calendarSettingsProblems(s) {
+  const problems = [];
+  const start = clockToMinutes(s.eventTime);
+  if (start === null) problems.push("Event time must be a time such as 09:00.");
+  if (!Number.isInteger(s.lookaheadDays) || s.lookaheadDays < 0 || s.lookaheadDays > MAX_LOOKAHEAD_DAYS) problems.push(`Look-ahead must be a whole number of days from 0 to ${MAX_LOOKAHEAD_DAYS}.`);
+  if (!Number.isInteger(s.eventMinutes) || s.eventMinutes < 15 || s.eventMinutes > 240) problems.push("Event length must be between 15 and 240 minutes.");
+  else if (start !== null && start + s.eventMinutes > 24 * 60 - 1) problems.push("The event must end before midnight.");
+  if (s.completedPolicy !== "mark" && s.completedPolicy !== "delete") problems.push("Choose what happens to a collected event.");
+  return problems;
+}
+var isValidReminder = (m) => m === null || typeof m === "number" && REMINDER_CHOICES.some((c) => c.minutes === m);
+var EVENT_TITLE = "Yavira Capital \u2013 Customer Collection Due";
+var taskLink = (appUrl, taskId) => `${appUrl.replace(/\/$/, "")}/collections/pending?task=${encodeURIComponent(taskId)}`;
+var dmy = (iso) => {
+  const [y, m, d] = iso.split("-");
+  return `${d} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m) - 1]} ${y}`;
+};
+var addMinutes = (hhmm, add) => minutesToClock(clockToMinutes(hhmm) + add);
+function buildEventBody(input) {
+  const { task, phase, settings, appUrl } = input;
+  const status = phase === "collected" ? "Collected in full" : phase === "settled" ? "Settled: reminders stopped" : task.status === "overdue" ? `OVERDUE by ${task.daysOverdue} day${task.daysOverdue === 1 ? "" : "s"}${task.partlyPaid ? ", partly paid" : ""}` : task.partlyPaid ? "Partly paid" : "Due";
+  const title = phase === "collected" ? `\u2714 Collected \u2013 ${EVENT_TITLE}` : phase === "settled" ? `\u2714 Settled \u2013 ${EVENT_TITLE}` : EVENT_TITLE;
+  const lines = [
+    `Customer: ${task.customerName}`,
+    `Customer ID: ${task.customerCode}`,
+    `Loan reference: ${task.loanCode}`,
+    `Installment number: ${task.installmentNumber}`,
+    `Due amount: ${formatRupees(phase === "open" ? task.pendingAmount : task.installmentAmount)}${phase === "open" && task.partlyPaid ? ` (installment ${formatRupees(task.installmentAmount)}, already paid ${formatRupees(task.paidAmount)})` : ""}`,
+    `Due date: ${dmy(task.dueDate)}`,
+    `Status: ${status}`,
+    `Calendar of: ${input.ownerName}`,
+    `Collection task ID: ${task.id} (${task.code})`,
+    "",
+    `Open in Yavira Capital: ${taskLink(appUrl, task.id)}`,
+    "",
+    "Kept up to date automatically by Yavira Capital. Changes made here are not saved back."
+  ];
+  const startTime = settings.eventTime;
+  return {
+    summary: title,
+    description: lines.join("\n"),
+    start: { dateTime: `${task.dueDate}T${startTime}:00`, timeZone: BUSINESS.locale.timeZone },
+    end: { dateTime: `${task.dueDate}T${addMinutes(startTime, settings.eventMinutes)}:00`, timeZone: BUSINESS.locale.timeZone },
+    reminders: { useDefault: false, overrides: input.reminderMinutes === null ? [] : [{ method: "popup", minutes: input.reminderMinutes }] },
+    colorId: phase === "open" ? task.status === "overdue" ? "11" : "5" : "10",
+    // tomato when overdue, banana (marigold-like) when due, basil when done
+    visibility: "private",
+    // anyone the calendar is shared with sees only "busy"
+    transparency: "transparent",
+    // does not block the person's availability
+    source: { title: "Yavira Capital", url: taskLink(appUrl, task.id) },
+    extendedProperties: { private: { yaviraTask: task.id, yaviraUser: input.userId } }
+  };
+}
+
+// src/server/calendarCrypto.ts
+import { createCipheriv, createDecipheriv, createHash as createHash3, createHmac, hkdfSync, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
+function deriveKeys(masterBase64) {
+  const master = Buffer.from(masterBase64, "base64");
+  if (master.length < 32) throw new Error("CALENDAR_SECRET must be at least 32 random bytes (base64).");
+  const derive = (info) => Buffer.from(hkdfSync("sha256", master, Buffer.alloc(0), `yavira-calendar-${info}`, 32));
+  return { enc: derive("token-encryption"), sign: derive("state-signing") };
+}
+var b64 = (b) => b.toString("base64url");
+function encryptToken(keys, userId, token) {
+  const iv = randomBytes2(12);
+  const cipher = createCipheriv("aes-256-gcm", keys.enc, iv);
+  cipher.setAAD(Buffer.from(userId));
+  const data = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+  return `v1.${b64(iv)}.${b64(cipher.getAuthTag())}.${b64(data)}`;
+}
+function decryptToken(keys, userId, stored) {
+  const [version, iv, tag, data] = stored.split(".");
+  if (version !== "v1" || !iv || !tag || !data) throw new Error("Stored token has an unknown format.");
+  const decipher = createDecipheriv("aes-256-gcm", keys.enc, Buffer.from(iv, "base64url"));
+  decipher.setAAD(Buffer.from(userId));
+  decipher.setAuthTag(Buffer.from(tag, "base64url"));
+  return Buffer.concat([decipher.update(Buffer.from(data, "base64url")), decipher.final()]).toString("utf8");
+}
+var signState = (keys, nonce) => `${nonce}.${createHmac("sha256", keys.sign).update(nonce).digest("base64url")}`;
+var newNonce = () => randomBytes2(24).toString("base64url");
+var newVerifier = () => randomBytes2(48).toString("base64url");
+var challengeFor = (verifier) => createHash3("sha256").update(verifier).digest("base64url");
+
+// src/server/google.ts
+var GOOGLE_ENDPOINTS = {
+  auth: "https://accounts.google.com/o/oauth2/v2/auth",
+  token: "https://oauth2.googleapis.com/token",
+  revoke: "https://oauth2.googleapis.com/revoke",
+  api: "https://www.googleapis.com/calendar/v3"
+};
+var CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
+var OAUTH_SCOPES = ["openid", "email", CALENDAR_SCOPE];
+var GoogleAuthError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "GoogleAuthError";
+  }
+};
+var GoogleApiError = class extends Error {
+  status;
+  retryable;
+  constructor(message, status, retryable) {
+    super(message);
+    this.status = status;
+    this.retryable = retryable;
+    this.name = "GoogleApiError";
+  }
+};
+var form = (o) => new URLSearchParams(o).toString();
+async function readJson(res) {
+  try {
+    return await res.json();
+  } catch {
+    return {};
+  }
+}
+function createGoogleClient(config, doFetch = fetch) {
+  const ep = config.endpoints;
+  async function tokenRequest(body) {
+    let res;
+    try {
+      res = await doFetch(ep.token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form({ client_id: config.clientId, client_secret: config.clientSecret, ...body }) });
+    } catch {
+      throw new GoogleApiError("Could not reach Google.", 0, true);
+    }
+    const j = await readJson(res);
+    if (!res.ok) {
+      if (j.error === "invalid_grant") throw new GoogleAuthError("Google no longer accepts this connection (access was removed or has expired).");
+      throw new GoogleApiError(`Google token request failed (${j.error ?? res.status}).`, res.status, res.status >= 500 || res.status === 429);
+    }
+    return { accessToken: String(j.access_token), refreshToken: j.refresh_token ? String(j.refresh_token) : void 0, expiresIn: Number(j.expires_in ?? 3600), scope: String(j.scope ?? ""), idToken: j.id_token ? String(j.id_token) : void 0 };
+  }
+  async function api(accessToken, method, path, body) {
+    let res;
+    try {
+      res = await doFetch(`${ep.api}${path}`, { method, headers: { authorization: `Bearer ${accessToken}`, ...body ? { "content-type": "application/json" } : {} }, body: body ? JSON.stringify(body) : void 0 });
+    } catch {
+      throw new GoogleApiError("Could not reach Google.", 0, true);
+    }
+    const json = res.status === 204 ? {} : await readJson(res);
+    return { status: res.status, json };
+  }
+  const fail = (what, r) => {
+    const reason = r.json?.error?.errors?.[0]?.reason ?? r.json?.error?.status ?? "";
+    if (r.status === 401) throw new GoogleAuthError("Google rejected the access token.");
+    if (r.status === 403 && /insufficient|forbidden|accessNotConfigured|notACalendarUser/i.test(`${reason}`)) throw new GoogleAuthError(`Google refused the calendar permission (${reason}).`);
+    throw new GoogleApiError(`${what} failed (${r.status}${reason ? `, ${reason}` : ""}).`, r.status, r.status >= 500 || r.status === 429 || /rateLimit|quota|backendError/i.test(`${reason}`));
+  };
+  return {
+    authUrl(params) {
+      const q = new URLSearchParams({ client_id: config.clientId, redirect_uri: config.redirectUri, response_type: "code", scope: OAUTH_SCOPES.join(" "), access_type: "offline", prompt: "consent", include_granted_scopes: "false", state: params.state, code_challenge: params.challenge, code_challenge_method: "S256" });
+      return `${ep.auth}?${q.toString()}`;
+    },
+    exchangeCode: (code, verifier) => tokenRequest({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: config.redirectUri }),
+    refresh: (refreshToken) => tokenRequest({ grant_type: "refresh_token", refresh_token: refreshToken }),
+    async revoke(token) {
+      try {
+        await doFetch(ep.revoke, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form({ token }) });
+      } catch {
+      }
+    },
+    /** Inserts with OUR id. 409 = that id already exists (even a deleted one), which the caller turns into an update. */
+    async insertEvent(accessToken, event) {
+      const r = await api(accessToken, "POST", "/calendars/primary/events?sendUpdates=none", event);
+      if (r.status === 200 || r.status === 201) return "created";
+      if (r.status === 409) return "exists";
+      return fail("Creating the calendar event", r);
+    },
+    /** Updates (and un-deletes) an event. Returns false when Google has no such event any more. */
+    async patchEvent(accessToken, id, patch) {
+      const r = await api(accessToken, "PATCH", `/calendars/primary/events/${id}?sendUpdates=none`, patch);
+      if (r.status === 200) return true;
+      if (r.status === 404 || r.status === 410) return false;
+      return fail("Updating the calendar event", r);
+    },
+    /** Deleting an event that is already gone counts as done. */
+    async deleteEvent(accessToken, id) {
+      const r = await api(accessToken, "DELETE", `/calendars/primary/events/${id}?sendUpdates=none`);
+      if (r.status === 204 || r.status === 200 || r.status === 404 || r.status === 410) return;
+      fail("Deleting the calendar event", r);
+    }
+  };
+}
+
+// src/server/calendarIds.ts
+import { createHash as createHash4 } from "node:crypto";
+var eventIdFor = (taskId, userId, generation = 0) => createHash4("sha1").update(`yavira-collection|${taskId}|${userId}${generation > 0 ? `|${generation}` : ""}`).digest("hex");
+var mappingIdFor = (taskId, userId) => `${taskId}__${userId}`;
+var eventHash = (body) => createHash4("sha1").update(JSON.stringify({ ...body, extendedProperties: void 0 })).digest("hex").slice(0, 24);
+
+// src/server/calendarSync.ts
+var CALENDAR_SETTINGS_DOC = "calendar";
+var MAX_OPS_PER_USER = 60;
+var LOCK_MS = 5 * 6e4;
+var MAX_ERROR_LEN = 200;
+function toCalendarSettings(row) {
+  const d = DEFAULT_CALENDAR_SETTINGS;
+  if (!row) return d;
+  return { enabled: row.enabled ?? d.enabled, lookaheadDays: row.lookahead_days ?? d.lookaheadDays, completedPolicy: row.completed_policy ?? d.completedPolicy, eventTime: row.event_time ?? d.eventTime, eventMinutes: row.event_minutes ?? d.eventMinutes };
+}
+async function loadCalendarSettings(db) {
+  return toCalendarSettings((await db.collection("settings").doc(CALENDAR_SETTINGS_DOC).get()).data());
+}
+var addDays2 = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
+var safeMessage = (e) => (e instanceof Error ? e.message : "Unknown error").replace(/[A-Za-z0-9_\-]{40,}/g, "[removed]").slice(0, MAX_ERROR_LEN);
+async function loadSnapshot(ctx, settings) {
+  const today = todayInBusinessZone(ctx.now());
+  const through = addDays2(today, settings.lookaheadDays);
+  const installments = await dueInstallments(ctx.db, through);
+  const loans = await getAllByIds(ctx.db, "loans", installments.map((i) => i.loan_id));
+  const customers = await getAllByIds(ctx.db, "customers", loans.map((l) => l.customer_id));
+  const handledIds = new Set((await ctx.db.collection("reminder_tasks").where("handled", "==", true).get()).docs.map((d) => d.id));
+  const open = new Map(openCollectionTasks(installments, loans, customers, today, /* @__PURE__ */ new Set(), through).map((t) => [t.id, t]));
+  return { today, through, open, handledIds };
+}
+async function resolveAbsent(ctx, today, taskIds) {
+  const out = /* @__PURE__ */ new Map();
+  if (!taskIds.length) return out;
+  const installments = await getAllByIds(ctx.db, "loan_installments", taskIds);
+  const byId = new Map(installments.map((i) => [i.id, i]));
+  const loans = new Map((await getAllByIds(ctx.db, "loans", installments.map((i) => i.loan_id))).map((l) => [l.id, l]));
+  const customers = new Map((await getAllByIds(ctx.db, "customers", [...loans.values()].map((l) => l.customer_id))).map((c) => [c.id, c]));
+  const handled = new Set((await ctx.db.collection("reminder_tasks").where("handled", "==", true).get()).docs.map((d) => d.id));
+  for (const id of taskIds) {
+    const i = byId.get(id);
+    const loan = i ? loans.get(i.loan_id) : void 0;
+    const customer = loan ? customers.get(loan.customer_id) : void 0;
+    if (!i || !loan || !customer || !isLiveLoan(loan) || customer.deleted_at) {
+      out.set(id, { kind: "gone" });
+      continue;
+    }
+    const task = collectionTaskOf(i, loan, customer, today);
+    if (task.status === "completed") out.set(id, { kind: "collected", task });
+    else if (handled.has(id)) out.set(id, { kind: "settled", task });
+    else out.set(id, { kind: "gone" });
+  }
+  return out;
+}
+var emptyResult = () => ({ created: 0, updated: 0, completed: 0, deleted: 0, failed: 0, remaining: 0, status: "ok", error: null });
+async function syncUser(ctx, cal, conn, settings, snap, trigger) {
+  const { db } = ctx;
+  const uid = conn.user_id;
+  const connRef = db.collection("calendar_connections").doc(uid);
+  const startedAt = ctx.now().toISOString();
+  const claimed = await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(connRef)).data();
+    if (!cur || cur.status !== "connected") return false;
+    if (cur.lock_until && Date.parse(cur.lock_until) > ctx.now().getTime()) return false;
+    tx.update(connRef, { lock_until: new Date(ctx.now().getTime() + LOCK_MS).toISOString() });
+    return true;
+  });
+  if (!claimed) return { ...emptyResult(), skipped: true };
+  const result = emptyResult();
+  const profile = (await db.collection("profiles").doc(uid).get()).data();
+  const eligible = !!profile && profile.active && !profile.deleted_at;
+  const ownerName = profile?.full_name ?? "Yavira user";
+  let accessToken = "";
+  let refreshedOnce = false;
+  let refreshToken = "";
+  try {
+    refreshToken = decryptToken(cal.keys, uid, conn.refresh_token_enc);
+  } catch {
+    result.status = "needs_reconnect";
+    result.error = "The stored Google connection could not be read. Please reconnect.";
+  }
+  const getAccess = async () => {
+    const t = await cal.google.refresh(refreshToken);
+    if (t.refreshToken && t.refreshToken !== refreshToken) {
+      refreshToken = t.refreshToken;
+      await connRef.update({ refresh_token_enc: encryptToken(cal.keys, uid, refreshToken) });
+    }
+    return t.accessToken;
+  };
+  const call = async (fn) => {
+    try {
+      return await fn(accessToken);
+    } catch (e) {
+      if (e instanceof GoogleAuthError && !refreshedOnce) {
+        refreshedOnce = true;
+        accessToken = await getAccess();
+        return fn(accessToken);
+      }
+      throw e;
+    }
+  };
+  let stop = false;
+  try {
+    if (result.status !== "needs_reconnect") {
+      accessToken = await getAccess();
+      const mappingSnap = await db.collection("calendar_events").where("user_id", "==", uid).get();
+      const mappings = new Map(mappingSnap.docs.map((d) => [d.data().task_id, d.data()]));
+      const ops = [];
+      if (eligible) {
+        const wanted = [...snap.open.values()].filter((t) => !snap.handledIds.has(t.id));
+        const ordered = [...wanted.filter((t) => t.dueDate >= snap.today).sort((a, b) => a.dueDate.localeCompare(b.dueDate)), ...wanted.filter((t) => t.dueDate < snap.today).sort((a, b) => b.dueDate.localeCompare(a.dueDate))];
+        for (const task of ordered) {
+          const existing = mappings.get(task.id);
+          const hash = eventHash(buildEventBody({ task, phase: "open", settings, appUrl: cal.appUrl, ownerName, reminderMinutes: conn.reminder_minutes, userId: uid }));
+          if (!existing || existing.hash !== hash || existing.state !== "open") ops.push({ kind: "upsert", task, phase: "open", existing });
+        }
+      }
+      const wantedIds = new Set(eligible ? [...snap.open.keys()].filter((id) => !snap.handledIds.has(id)) : []);
+      const absentOpen = [...mappings.values()].filter((m) => !wantedIds.has(m.task_id) && m.state === "open");
+      const resolved = eligible ? await resolveAbsent(ctx, snap.today, absentOpen.map((m) => m.task_id)) : /* @__PURE__ */ new Map();
+      for (const m of absentOpen) {
+        const r = resolved.get(m.task_id);
+        if (!r || r.kind === "gone" || settings.completedPolicy === "delete") ops.push({ kind: "delete", taskId: m.task_id, existing: m });
+        else if (r.task) ops.push({ kind: "upsert", task: r.task, phase: r.kind === "collected" ? "collected" : "settled", existing: m });
+      }
+      if (!eligible) {
+        for (const m of mappings.values()) if (m.state === "done") ops.push({ kind: "delete", taskId: m.task_id, existing: m });
+      }
+      const todo = ops.slice(0, MAX_OPS_PER_USER);
+      result.remaining = Math.max(0, ops.length - todo.length);
+      for (const op of todo) {
+        if (stop) {
+          result.remaining++;
+          continue;
+        }
+        const taskId = op.kind === "upsert" ? op.task.id : op.taskId;
+        const mapId = mappingIdFor(taskId, uid);
+        const mapRef = db.collection("calendar_events").doc(mapId);
+        try {
+          if (op.kind === "delete") {
+            await call((t) => cal.google.deleteEvent(t, op.existing.google_event_id));
+            await mapRef.delete();
+            result.deleted++;
+          } else {
+            const body = buildEventBody({ task: op.task, phase: op.phase, settings, appUrl: cal.appUrl, ownerName, reminderMinutes: conn.reminder_minutes, userId: uid });
+            const prior = op.existing;
+            let generation = prior?.generation ?? 0;
+            let eventId = prior?.google_event_id ?? eventIdFor(taskId, uid, generation);
+            let placed = false;
+            let wasNew = false;
+            if (prior && prior.hash) placed = await call((t) => cal.google.patchEvent(t, eventId, { ...body, status: "confirmed" }));
+            if (!placed) {
+              const r = await call((t) => cal.google.insertEvent(t, { id: eventId, ...body }));
+              if (r === "created") {
+                placed = true;
+                wasNew = !prior?.hash;
+              } else if (await call((t) => cal.google.patchEvent(t, eventId, { ...body, status: "confirmed" }))) placed = true;
+            }
+            if (!placed) {
+              generation++;
+              eventId = eventIdFor(taskId, uid, generation);
+              if (await call((t) => cal.google.insertEvent(t, { id: eventId, ...body })) !== "created") throw new GoogleApiError("The calendar event could not be created.", 409, false);
+              wasNew = !prior?.hash;
+            }
+            if (op.phase !== "open") result.completed++;
+            else if (wasNew) result.created++;
+            else result.updated++;
+            const row = { task_id: taskId, user_id: uid, google_event_id: eventId, generation, state: op.phase === "open" ? "open" : "done", due_date: op.task.dueDate, hash: eventHash(body), attempts: 0, last_error: null, updated_at: ctx.now().toISOString() };
+            await mapRef.set(row);
+          }
+        } catch (e) {
+          if (e instanceof GoogleAuthError) throw e;
+          result.failed++;
+          result.error = safeMessage(e);
+          if (op.kind === "upsert") await mapRef.set({ task_id: taskId, user_id: uid, google_event_id: op.existing?.google_event_id ?? eventIdFor(taskId, uid, op.existing?.generation ?? 0), generation: op.existing?.generation ?? 0, state: op.existing?.state ?? "open", due_date: op.task.dueDate, hash: op.existing?.hash ?? "", attempts: (op.existing?.attempts ?? 0) + 1, last_error: safeMessage(e), updated_at: ctx.now().toISOString() });
+          if (e instanceof GoogleApiError && e.retryable) stop = true;
+        }
+      }
+    }
+  } catch (e) {
+    if (e instanceof GoogleAuthError) {
+      result.status = "needs_reconnect";
+      result.error = "Google no longer allows Yavira to use this calendar. Please reconnect.";
+    } else {
+      result.failed++;
+      result.error = safeMessage(e);
+    }
+  }
+  if (result.status !== "needs_reconnect") result.status = result.failed ? result.created + result.updated + result.completed + result.deleted ? "partial" : "error" : "ok";
+  const finishedAt = ctx.now().toISOString();
+  const changes = result.created + result.updated + result.completed + result.deleted;
+  await connRef.update({
+    lock_until: null,
+    last_sync_at: finishedAt,
+    last_error: result.error,
+    ...result.status === "ok" ? { last_success_at: finishedAt } : {},
+    ...result.status === "needs_reconnect" ? { status: "needs_reconnect" } : {}
+  });
+  if (changes || result.failed || result.status === "needs_reconnect") {
+    const log = { user_id: uid, user_name: ownerName, trigger, status: result.status, created: result.created, updated: result.updated, completed: result.completed, deleted: result.deleted, failed: result.failed, remaining: result.remaining, error: result.error, started_at: startedAt, finished_at: finishedAt };
+    await db.collection("calendar_sync_log").add(log);
+  }
+  return result;
+}
+async function runCalendarSync(ctx, trigger = "schedule", onlyUser) {
+  const sum = { status: "done", users: 0, created: 0, updated: 0, completed: 0, deleted: 0, failed: 0 };
+  if (!ctx.calendar) return { ...sum, status: "not_configured" };
+  const settings = await loadCalendarSettings(ctx.db);
+  if (!settings.enabled) return { ...sum, status: "disabled" };
+  const docs = onlyUser ? [await ctx.db.collection("calendar_connections").doc(onlyUser).get()].filter((d) => d.exists) : (await ctx.db.collection("calendar_connections").where("status", "==", "connected").get()).docs;
+  const conns = docs.map((d) => d.data()).filter((c) => c.status === "connected" && (onlyUser || c.auto_sync !== false));
+  if (!conns.length) return sum;
+  const snap = await loadSnapshot(ctx, settings);
+  for (const conn of conns) {
+    const r = await syncUser(ctx, ctx.calendar, conn, settings, snap, trigger);
+    if (r.skipped) continue;
+    sum.users++;
+    sum.created += r.created;
+    sum.updated += r.updated;
+    sum.completed += r.completed;
+    sum.deleted += r.deleted;
+    sum.failed += r.failed;
+  }
+  return sum;
+}
+
+// src/server/calendarConnect.ts
+var STATE_TTL_MS = 10 * 6e4;
+var NOT_SET_UP = "Google Calendar has not been set up on this server yet. The administrator needs to add the Google sign-in details (see docs/CALENDAR.md).";
+var need = (ctx) => {
+  if (!ctx.calendar) throw new CommandError(NOT_SET_UP, 503);
+  return ctx.calendar;
+};
+async function startGoogleConnect(ctx, actor) {
+  const cal = need(ctx);
+  const nonce = newNonce();
+  const verifier = newVerifier();
+  const now = ctx.now();
+  await ctx.db.collection("oauth_states").doc(nonce).create({ user_id: actor.uid, verifier, created_at: now.toISOString(), expires_at: new Date(now.getTime() + STATE_TTL_MS).toISOString() });
+  return { url: cal.google.authUrl({ state: signState(cal.keys, nonce), challenge: challengeFor(verifier) }) };
+}
+async function myCalendarState(ctx, actor) {
+  const history = async () => {
+    const q = ctx.db.collection("calendar_sync_log").where("user_id", "==", actor.uid);
+    try {
+      return (await q.orderBy("finished_at", "desc").limit(25).get()).docs;
+    } catch (e) {
+      if (e.code !== 9) throw e;
+      return (await q.limit(200).get()).docs.sort((a, b) => String(b.data().finished_at).localeCompare(String(a.data().finished_at))).slice(0, 25);
+    }
+  };
+  const [settings, connSnap, histDocs, evSnap] = await Promise.all([
+    loadCalendarSettings(ctx.db),
+    ctx.db.collection("calendar_connections").doc(actor.uid).get(),
+    history(),
+    ctx.db.collection("calendar_events").where("user_id", "==", actor.uid).get()
+  ]);
+  const c = connSnap.data();
+  return {
+    configured: !!ctx.calendar,
+    enabled: settings.enabled,
+    settings,
+    connection: c ? { status: c.status, email: c.google_email, connectedAt: c.connected_at, lastSyncAt: c.last_sync_at, lastSuccessAt: c.last_success_at, lastError: c.last_error, autoSync: c.auto_sync, reminderMinutes: c.reminder_minutes, events: evSnap.docs.filter((d) => d.data().state === "open").length } : null,
+    defaults: { reminderMinutes: DEFAULT_REMINDER_MINUTES },
+    history: histDocs.map((d) => {
+      const { user_id: _u, ...rest } = d.data();
+      return { id: d.id, ...rest };
+    })
+  };
+}
+async function setCalendarPreferences(ctx, actor, rawInput) {
+  const input = asObject(rawInput);
+  const patch = {};
+  if (input.autoSync !== void 0) {
+    if (typeof input.autoSync !== "boolean") throw new CommandError("autoSync must be true or false.");
+    patch.auto_sync = input.autoSync;
+  }
+  if (input.reminderMinutes !== void 0) {
+    if (!isValidReminder(input.reminderMinutes)) throw new CommandError("Choose one of the listed reminder times.");
+    patch.reminder_minutes = input.reminderMinutes;
+  }
+  const ref = ctx.db.collection("calendar_connections").doc(actor.uid);
+  const snap = await ref.get();
+  if (!snap.exists) throw new CommandError("Connect your Google Calendar first.");
+  if (Object.keys(patch).length) await ref.update(patch);
+  const c = { ...snap.data(), ...patch };
+  return { autoSync: c.auto_sync, reminderMinutes: c.reminder_minutes };
+}
+async function syncMyCalendarNow(ctx, actor) {
+  need(ctx);
+  const snap = await ctx.db.collection("calendar_connections").doc(actor.uid).get();
+  if (!snap.exists) throw new CommandError("Connect your Google Calendar first.");
+  if (snap.data().status !== "connected") throw new CommandError("Your Google connection has expired. Please reconnect.");
+  return runCalendarSync(ctx, "manual", actor.uid);
+}
+async function disconnectGoogleCalendar(ctx, actor, rawInput) {
+  const removeEvents = asObject(rawInput).removeEvents === true;
+  const ref = ctx.db.collection("calendar_connections").doc(actor.uid);
+  const snap = await ref.get();
+  if (!snap.exists) return { removedEvents: 0 };
+  const conn = snap.data();
+  const events = (await ctx.db.collection("calendar_events").where("user_id", "==", actor.uid).get()).docs;
+  let removed = 0;
+  const cal = ctx.calendar;
+  if (cal) {
+    let refreshToken = null;
+    try {
+      refreshToken = decryptToken(cal.keys, actor.uid, conn.refresh_token_enc);
+    } catch {
+      refreshToken = null;
+    }
+    if (refreshToken && removeEvents && conn.status === "connected") {
+      try {
+        const access = (await cal.google.refresh(refreshToken)).accessToken;
+        for (const d of events.slice(0, 400)) {
+          try {
+            await cal.google.deleteEvent(access, d.data().google_event_id);
+            removed++;
+          } catch (e) {
+            if (e instanceof GoogleAuthError) break;
+          }
+        }
+      } catch {
+      }
+    }
+    if (refreshToken) await cal.google.revoke(refreshToken);
+  }
+  const batch = ctx.db.batch();
+  events.forEach((d) => batch.delete(d.ref));
+  batch.delete(ref);
+  await batch.commit();
+  const log = { user_id: actor.uid, user_name: actor.fullName, trigger: "disconnect", status: "ok", created: 0, updated: 0, completed: 0, deleted: removed, failed: 0, remaining: 0, error: null, started_at: ctx.now().toISOString(), finished_at: ctx.now().toISOString() };
+  await ctx.db.collection("calendar_sync_log").add(log);
+  return { removedEvents: removed };
+}
+async function updateCalendarSettings(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  if (typeof input.enabled !== "boolean") throw new CommandError("enabled must be true or false.");
+  const next = { enabled: input.enabled, lookaheadDays: Number(input.lookaheadDays), completedPolicy: input.completedPolicy, eventTime: str(input, "eventTime", { required: true, max: 5 }), eventMinutes: Number(input.eventMinutes) };
+  const problems = calendarSettingsProblems(next);
+  if (problems.length) throw new CommandError(problems.join(" "));
+  const row = (s, at, by) => ({ enabled: s.enabled, lookahead_days: s.lookaheadDays, completed_policy: s.completedPolicy, event_time: s.eventTime, event_minutes: s.eventMinutes, updated_at: at, updated_by: by });
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection("settings").doc(CALENDAR_SETTINGS_DOC);
+    const snap = await tx.get(ref);
+    const before = snap.exists ? toCalendarSettings(snap.data()) : DEFAULT_CALENDAR_SETTINGS;
+    if (snap.exists && JSON.stringify(before) === JSON.stringify(next)) return before;
+    const at = ctx.now().toISOString();
+    tx.set(ref, row(next, at, actor.uid));
+    const strip2 = ({ updated_at: _a, updated_by: _b, ...rest }) => rest;
+    writeAudit(tx, ctx, auditId(ctx, "aud_calendar_settings"), actor, "settings_change", "settings", CALENDAR_SETTINGS_DOC, strip2(row(before, at, null)), strip2(row(next, at, null)));
+    return next;
+  });
+}
+async function calendarOverview(ctx, actor) {
+  requireRole(actor, ["DB_Admin"]);
+  const [conns, logs, events] = await Promise.all([
+    ctx.db.collection("calendar_connections").get(),
+    ctx.db.collection("calendar_sync_log").orderBy("finished_at", "desc").limit(60).get(),
+    ctx.db.collection("calendar_events").get()
+  ]);
+  const counts = /* @__PURE__ */ new Map();
+  events.docs.forEach((d) => {
+    const e = d.data();
+    if (e.state === "open") counts.set(e.user_id, (counts.get(e.user_id) ?? 0) + 1);
+  });
+  const profiles = new Map((await ctx.db.getAll(...conns.docs.map((d) => ctx.db.collection("profiles").doc(d.id)))).map((p) => [p.id, p.data()]));
+  return {
+    connections: conns.docs.map((d) => {
+      const c = d.data();
+      const p = profiles.get(d.id);
+      return { userId: d.id, userName: p?.full_name ?? "Unknown user", role: p?.role ?? "", email: c.google_email, status: c.status, autoSync: c.auto_sync, events: counts.get(d.id) ?? 0, lastSuccessAt: c.last_success_at, lastError: c.last_error };
+    }),
+    logs: logs.docs.map((d) => ({ id: d.id, ...d.data() }))
+  };
+}
+
 // src/server/ledger.ts
 import Decimal8 from "decimal.js";
 var MANUAL_KINDS = {
@@ -2978,7 +3557,14 @@ var COMMANDS = {
   listNotificationHistory,
   runReminderCheckNow,
   markTaskHandled,
-  reopenTask
+  reopenTask,
+  startGoogleConnect,
+  disconnectGoogleCalendar,
+  setCalendarPreferences,
+  myCalendarState,
+  syncMyCalendarNow,
+  updateCalendarSettings,
+  calendarOverview
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;
@@ -3011,6 +3597,19 @@ async function handleCommandRequest(req, deps) {
   }
 }
 
+// src/server/calendarDeps.ts
+var DEFAULT_APP_URL = "https://yavira-capital-finance.vercel.app";
+function calendarFromEnv(env = process.env) {
+  const clientId = env.GOOGLE_OAUTH_CLIENT_ID;
+  const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET;
+  const master = env.CALENDAR_SECRET;
+  if (!clientId || !clientSecret || !master) return null;
+  const appUrl = (env.APP_URL || DEFAULT_APP_URL).replace(/\/$/, "");
+  const base = env.GOOGLE_TEST_BASE;
+  const endpoints = base ? { auth: `${base}/auth`, token: `${base}/token`, revoke: `${base}/revoke`, api: `${base}/calendar/v3` } : GOOGLE_ENDPOINTS;
+  return { google: createGoogleClient({ clientId, clientSecret, redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI || `${appUrl}/api/google/callback`, endpoints }), keys: deriveKeys(master), appUrl };
+}
+
 // src/server/vercelHandler.ts
 async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -3019,7 +3618,7 @@ async function handler(req, res) {
     const out = await handleCommandRequest(
       { method: req.method, headers: req.headers, body: req.body },
       {
-        ctx: { db, auth, push, now: () => /* @__PURE__ */ new Date() },
+        ctx: { db, auth, push, calendar: calendarFromEnv(), now: () => /* @__PURE__ */ new Date() },
         // checkRevoked=true: a password reset, disable or delete ends the user's sessions immediately, not after the token's hour is up
         verifyToken: async (t) => (await auth.verifyIdToken(t, true)).uid,
         log: (m, e) => console.error(m, e)

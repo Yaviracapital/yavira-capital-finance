@@ -69,3 +69,7 @@ See [IMPORT.md](IMPORT.md): customers and running loans from a CSV, with a previ
 ## 9. Collection reminders
 
 See [REMINDERS.md](REMINDERS.md): hourly push reminders for pending collections, their settings, the one-time setup (web push key, Blaze plan, `npm run deploy:functions`) and the on-phone check.
+
+## 10. Google Calendar sync
+
+See [CALENDAR.md](CALENDAR.md): each person's own Google Calendar kept in step with the collection tasks, the one-time Google/Vercel/Firebase setup and the on-account check.

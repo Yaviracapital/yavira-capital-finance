@@ -119,10 +119,13 @@ export interface CollectionTask {
   loanId: string
   loanCode: string
   customerId: string
+  customerCode: string
   customerName: string
   customerMobile: string
   installmentNumber: number
   dueDate: string
+  /** The whole installment (what it was set at, before any payment). */
+  installmentAmount: Money
   /** What is still owed on this installment (penalties are never part of it). */
   pendingAmount: Money
   paidAmount: Money
@@ -141,27 +144,31 @@ export function taskStatus(i: Pick<LoanInstallmentRow, 'status' | 'remaining_amo
   return 'pending'
 }
 
+/** One installment as a task (whatever its status, including completed). */
+export function collectionTaskOf(i: LoanInstallmentRow, loan: LoanRow, customer: CustomerRow, today: string): CollectionTask {
+  return {
+    id: i.id, code: taskCode(loan.loan_code, i.installment_number), loanId: loan.id, loanCode: loan.loan_code, customerId: customer.id, customerCode: customer.customer_code, customerName: customer.name, customerMobile: customer.mobile,
+    installmentNumber: i.installment_number, dueDate: i.due_date, installmentAmount: toMoney(i.installment_amount), pendingAmount: toMoney(i.remaining_amount), paidAmount: toMoney(i.amount_paid), status: taskStatus(i, today), partlyPaid: new Decimal(i.amount_paid).gt(0), daysOverdue: Math.max(0, daysBetween(i.due_date, today)),
+  }
+}
+
 const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
 /**
  * Every collection task that is open as of `today`: an unpaid or partly paid installment that is due today or earlier, on a live loan of a
- * customer who is still on file, and not marked handled. A partly paid installment stays a task for what is still owed; a fully paid one is gone.
+ * customer who is still on file, and not marked handled. `through` (default today) extends the list to installments due up to that date (the calendar looks ahead). A partly paid installment stays a task for what is still owed; a fully paid one is gone.
  */
-export function openCollectionTasks(installments: LoanInstallmentRow[], loans: LoanRow[], customers: CustomerRow[], today: string, handledIds: ReadonlySet<string> = new Set()): CollectionTask[] {
+export function openCollectionTasks(installments: LoanInstallmentRow[], loans: LoanRow[], customers: CustomerRow[], today: string, handledIds: ReadonlySet<string> = new Set(), through: string = today): CollectionTask[] {
   const loanById = new Map(loans.filter(isLiveLoan).map((l) => [l.id, l]))
   const customerById = new Map(customers.filter((c) => !c.deleted_at).map((c) => [c.id, c]))
   const tasks: CollectionTask[] = []
   for (const i of installments) {
-    if (i.due_date > today || isTransferredHistory(i) || handledIds.has(i.id)) continue
-    const status = taskStatus(i, today)
-    if (status === 'completed') continue
+    if (i.due_date > through || isTransferredHistory(i) || handledIds.has(i.id)) continue
+    if (taskStatus(i, today) === 'completed') continue
     const loan = loanById.get(i.loan_id)
     const customer = loan ? customerById.get(loan.customer_id) : undefined
     if (!loan || !customer) continue
-    tasks.push({
-      id: i.id, code: taskCode(loan.loan_code, i.installment_number), loanId: loan.id, loanCode: loan.loan_code, customerId: customer.id, customerName: customer.name, customerMobile: customer.mobile,
-      installmentNumber: i.installment_number, dueDate: i.due_date, pendingAmount: toMoney(i.remaining_amount), paidAmount: toMoney(i.amount_paid), status, partlyPaid: new Decimal(i.amount_paid).gt(0), daysOverdue: Math.max(0, daysBetween(i.due_date, today)),
-    })
+    tasks.push(collectionTaskOf(i, loan, customer, today))
   }
   return tasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.customerName.localeCompare(b.customerName) || a.installmentNumber - b.installmentNumber)
 }

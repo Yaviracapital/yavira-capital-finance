@@ -31,6 +31,9 @@
   "functions": {
     "api/command.js": {
       "maxDuration": 30
+    },
+    "api/google/callback.js": {
+      "maxDuration": 30
     }
   },
   "regions": [

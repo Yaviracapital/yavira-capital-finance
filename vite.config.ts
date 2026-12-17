@@ -10,6 +10,13 @@ function devApi(): Plugin {
     name: 'yavira-dev-api',
     apply: 'serve',
     configureServer(server) {
+      // The Google sign-in comes back here (the deployed app serves the same code as api/google/callback.js).
+      server.middlewares.use('/api/google/callback', async (req, res) => {
+        if (!process.env.FIRESTORE_EMULATOR_HOST) { res.statusCode = 503; return res.end('The dev API only runs against the Firebase emulators.') }
+        const mod = (await server.ssrLoadModule('/src/server/googleCallbackHandler.ts')) as { default: (rq: unknown, rs: unknown) => Promise<void> }
+        const fake = { status(code: number) { res.statusCode = code; return fake }, setHeader(k: string, v: string) { res.setHeader(k, v) }, end(b?: string) { res.end(b) } }
+        await mod.default({ method: req.method, url: req.url }, fake)
+      })
       server.middlewares.use('/api/command', async (req, res) => {
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk as Buffer)

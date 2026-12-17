@@ -28,6 +28,7 @@ const EfficiencyReportPage = lazy(() => import('./pages/reports/EfficiencyReport
 const CollectorsReportPage = lazy(() => import('./pages/reports/CollectorsReportPage').then((m) => ({ default: m.CollectorsReportPage })))
 const ForecastReportPage = lazy(() => import('./pages/reports/ForecastReportPage').then((m) => ({ default: m.ForecastReportPage })))
 const PendingCollectionsPage = lazy(() => import('./pages/collections/PendingCollectionsPage').then((m) => ({ default: m.PendingCollectionsPage })))
+const CalendarSyncPage = lazy(() => import('./pages/calendar/CalendarSyncPage').then((m) => ({ default: m.CalendarSyncPage })))
 const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
 const ImportPage = lazy(() => import('./pages/import/ImportPage').then((m) => ({ default: m.ImportPage })))
 const CollectionsPage = lazy(() => import('./pages/collections/CollectionsPage').then((m) => ({ default: m.CollectionsPage })))
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="/loans/:id" element={<RequireRole module="loans"><LoanDetailPage /></RequireRole>} />
             <Route path="/collections/pending" element={<RequireRole module="collections"><PendingCollectionsPage /></RequireRole>} />
             <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/calendar-sync" element={<CalendarSyncPage />} />
             <Route path="/collections/calendar" element={<RequireRole module="collections"><CollectionCalendarPage /></RequireRole>} />
             <Route path="/collections" element={<RequireRole module="collections"><CollectionsPage /></RequireRole>} />
             <Route path="/expenses" element={<RequireRole module="expenses"><ExpensesPage /></RequireRole>} />

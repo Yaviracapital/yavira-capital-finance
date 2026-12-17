@@ -174,3 +174,6 @@ ol.steps li { margin-bottom: 0.3rem; }
 .alert a { text-decoration: underline; }
 fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.plain legend { padding: 0; font-weight: 700; color: var(--plum); font-size: 0.85rem; }
+
+/* the task a calendar event or notification pointed at */
+.table tr.row-focus td { box-shadow: inset 0 2px 0 var(--marigold), inset 0 -2px 0 var(--marigold); background: color-mix(in srgb, var(--marigold) 14%, var(--surface)); }

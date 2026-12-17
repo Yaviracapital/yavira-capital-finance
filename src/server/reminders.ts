@@ -33,7 +33,7 @@ export async function loadReminderSettings(db: Firestore): Promise<ReminderSetti
 }
 
 const chunk = <T,>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size))
-async function getAllByIds<T>(db: Firestore, collection: string, ids: string[]): Promise<(T & { id: string })[]> {
+export async function getAllByIds<T>(db: Firestore, collection: string, ids: string[]): Promise<(T & { id: string })[]> {
   const out: (T & { id: string })[] = []
   for (const part of chunk([...new Set(ids)], 300)) {
     const snaps = await db.getAll(...part.map((id) => db.collection(collection).doc(id)))
@@ -43,7 +43,7 @@ async function getAllByIds<T>(db: Firestore, collection: string, ids: string[]):
 }
 
 /** Unpaid / partly paid installments due on or before `today`. Uses the (status, due_date) index; if that index has not been deployed yet it falls back to a wider read instead of failing. */
-async function dueInstallments(db: Firestore, today: string): Promise<LoanInstallmentRow[]> {
+export async function dueInstallments(db: Firestore, today: string): Promise<LoanInstallmentRow[]> {
   const toRow = (d: QueryDocumentSnapshot) => ({ id: d.id, ...d.data() }) as LoanInstallmentRow
   try {
     return (await db.collection('loan_installments').where('status', 'in', ['unpaid', 'partial']).where('due_date', '<=', today).get()).docs.map(toRow)
