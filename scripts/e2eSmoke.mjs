@@ -763,6 +763,17 @@ try {
   await m.waitForSelector('text=/Disconnected\\. \\d+ events? removed/')
   check('Disconnecting removes the Yavira events from the calendar, revokes Google access and forgets the connection', google.events('manager.person@gmail.test').length === 0 && google.state.revokeCalls === 1 && (await db.collection('calendar_connections').get()).size === 0 && (await m.textContent('main')).includes('Not connected'))
 
+  // 25. Public pages (needed for Google's sign-in review): readable without signing in
+  const anon = await newPage()
+  await anon.goto(`${BASE}/privacy`)
+  await anon.waitForSelector('h1:has-text("Privacy policy")')
+  const priv = await anon.textContent('main')
+  check('The privacy policy opens without signing in and covers the Google Calendar permission, token protection, limited use and how to stop it', priv.includes('calendar.events.owned') && priv.includes('stored encrypted') && priv.includes('Limited Use') && priv.includes('Disconnect Google Calendar') && priv.includes('not sold'))
+  await anon.goto(`${BASE}/about`)
+  await anon.waitForSelector('h1:has-text("Yavira Capital Finance Management System")')
+  check('The about page opens without signing in and links to the privacy policy and to sign in', (await anon.locator('a[href="/privacy"]').count()) >= 1 && (await anon.locator('a[href="/"]').count()) >= 1)
+  await shoot(anon, 'privacy', ['desktop', 'mobile'])
+
   // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
   const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/reports/ageing', '/reports/efficiency', '/reports/collectors', '/reports/forecast', '/users', '/users/new', '/audit-logs', '/import', '/settings', '/collections/pending', '/notifications', '/calendar-sync']
   const STAFF_DENIED = new Set(['/reports/collectors', '/reports/forecast', '/customers/new', '/loans/new', '/loans/consolidate', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/import', '/settings'])

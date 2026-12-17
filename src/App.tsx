@@ -1,7 +1,7 @@
-import { lazy } from 'react'
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
-import { DialogProvider } from './components/ui'
+import { DialogProvider, Loading } from './components/ui'
 import { AppShell } from './components/layout/AppShell'
 import { RequireAuth } from './routing/RequireAuth'
 import { RequireRole } from './routing/RequireRole'
@@ -48,6 +48,8 @@ const DuesReportPage = lazy(() => import('./pages/reports/DuesReportPage').then(
 const PaymentsReportPage = lazy(() => import('./pages/reports/PaymentsReportPage').then((m) => ({ default: m.PaymentsReportPage })))
 const CollectionSummaryPage = lazy(() => import('./pages/reports/CollectionSummaryPage').then((m) => ({ default: m.CollectionSummaryPage })))
 const ExpensesReportPage = lazy(() => import('./pages/reports/ExpensesReportPage').then((m) => ({ default: m.ExpensesReportPage })))
+const AboutPage = lazy(() => import('./pages/public/PublicPages').then((m) => ({ default: m.AboutPage })))
+const PrivacyPage = lazy(() => import('./pages/public/PublicPages').then((m) => ({ default: m.PrivacyPage })))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
 
 export default function App() {
@@ -59,6 +61,8 @@ export default function App() {
       <DialogProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/about" element={<Suspense fallback={<Loading />}><AboutPage /></Suspense>} />
+          <Route path="/privacy" element={<Suspense fallback={<Loading />}><PrivacyPage /></Suspense>} />
           <Route element={<RequireAuth><AppShell /></RequireAuth>}>
             <Route path="/" element={<DashboardPage />} />
             <Route path="/customers" element={<RequireRole module="customers"><CustomersListPage /></RequireRole>} />

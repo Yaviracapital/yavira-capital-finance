@@ -177,3 +177,15 @@ fieldset.plain legend { padding: 0; font-weight: 700; color: var(--plum); font-s
 
 /* the task a calendar event or notification pointed at */
 .table tr.row-focus td { box-shadow: inset 0 2px 0 var(--marigold), inset 0 -2px 0 var(--marigold); background: color-mix(in srgb, var(--marigold) 14%, var(--surface)); }
+
+/* ---------- Public pages (about, privacy): readable without signing in ---------- */
+.public-page { min-height: 100vh; padding: 1.2rem 1rem 2rem; background: var(--bg); }
+.public-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; max-width: 760px; margin: 0 auto 1rem; }
+.public-logo { height: 40px; display: block; }
+.public-head nav { display: flex; gap: 1rem; font-size: 0.85rem; font-weight: 600; }
+.public-card { max-width: 760px; margin: 0 auto; padding: 1.6rem 1.8rem; }
+.public-card h1 { margin-top: 0; }
+.public-card h2 { margin: 1.4rem 0 0.4rem; font-size: 1.05rem; }
+.public-card p, .public-card li { line-height: 1.6; }
+.public-card ul { padding-left: 1.2rem; }
+.public-foot { max-width: 760px; margin: 1rem auto 0; text-align: center; color: var(--muted); font-size: 0.8rem; }
