@@ -474,10 +474,66 @@ try {
   await m.waitForSelector('text=Payment Receipt')
   check('A register row opens its printable receipt', true)
 
+  // 18. Consolidation and top-up (DB_Admin), with undo
+  await m.goto(`${BASE}/loans/new`)
+  await m.selectOption('#customerId', { label: 'Smoke Customer (CUST-000001)' })
+  await m.fill('#loanAmount', '12000'); await m.fill('#interestAmount', '0'); await m.fill('#installments', '2')
+  await m.click('button:has-text("Preview schedule")')
+  await m.click('button:has-text("Confirm and create loan")')
+  await m.waitForSelector('h1:has-text("LOAN-000002")')
+  const dash = async () => { await a.goto(`${BASE}/`); await a.waitForSelector('.hero-kpis'); return a.textContent('.hero-kpis') }
+  check('Before consolidating, outstanding is 34,000 + 12,000 = 46,000', (await dash()).includes('46,000.00'))
+  await m.goto(`${BASE}${custHref}`)
+  await m.waitForSelector('h1:has-text("Smoke Customer")')
+  check('A Manager does not see "Consolidate / top up"', (await m.locator('a:has-text("Consolidate")').count()) === 0)
+  await a.goto(`${BASE}${custHref}`)
+  await a.click('a:has-text("Consolidate / top up")')
+  await a.waitForSelector('h1:has-text("Consolidate loans or top up")')
+  await a.waitForSelector('input[aria-label="Roll over LOAN-000001"]')
+  await a.check('input[aria-label="Roll over LOAN-000001"]'); await a.check('input[aria-label="Roll over LOAN-000002"]')
+  await a.fill('#newMoney', '5000'); await a.fill('#newInterest', '500')
+  await a.waitForSelector('.summary-strip')
+  const figs = (await a.locator('.summary-strip .s-value').allTextContents()).join('|')
+  check('Wizard figures: carried 48,000, already paid 2,000, new loan 53,500, still to repay 51,500', figs === '₹48,000.00|₹2,000.00|₹53,500.00|₹51,500.00', figs)
+  await a.fill('#count', '2')
+  await a.click('button:has-text("Preview schedule")')
+  await a.waitForSelector('[aria-label="Schedule preview"]')
+  check('The history shows the payment already made, and the new installments add up to 51,500', (await a.textContent('[aria-label="Schedule preview"]')).includes('2,000.00') && (await a.textContent('[aria-label="Schedule preview"] tfoot')).includes('51500.00'))
+  await shoot(a, 'consolidate-wizard')
+  await a.fill('[aria-label="Amount 1"]', '1000')
+  await a.waitForSelector('[role="alert"]:has-text("still to be repaid")')
+  check('Breaking the sum blocks Confirm with a plain explanation', await a.locator('button:has-text("Confirm and consolidate")').isDisabled())
+  await a.fill('[aria-label="Amount 1"]', '25750')
+  await a.click('button:has-text("Confirm and consolidate")')
+  await a.waitForSelector('h1:has-text("LOAN-000003")')
+  const nl = await a.textContent('main')
+  check('New loan LOAN-000003: total 53,500, outstanding 51,500, created from the two loans, with the history', nl.includes('53,500.00') && nl.includes('51,500.00') && nl.includes('Created by consolidating') && nl.includes('LOAN-000001') && nl.includes('LOAN-000002') && nl.includes('Transferred history') && nl.includes('RCPT-000002') && (await a.locator('.badge:has-text("history")').count()) === 1)
+  await shoot(a, 'consolidated-loan')
+  const loan3 = new URL(a.url()).pathname
+  check('Outstanding on the dashboard is now 51,500 (rolled loans are not counted twice)', (await dash()).includes('51,500.00'))
+  await a.goto(`${BASE}/loans/${new URL(loanUrl).pathname.split('/').pop()}`)
+  await a.waitForSelector('h1:has-text("LOAN-000001")')
+  const old = await a.textContent('main')
+  check('The rolled loan says where it went, and offers no payment, reverse or delete actions', old.includes('rolled into') && old.includes('LOAN-000003') && (await a.locator('button:has-text("Record payment")').count()) === 0 && (await a.locator('button:has-text("Reverse")').count()) === 0 && (await a.locator('button:has-text("Delete loan")').count()) === 0)
+  await a.goto(`${BASE}/reports/loans`)
+  await a.waitForSelector('td:has-text("LOAN-000003")')
+  check('The loans report lists the new loan and not the rolled ones', (await a.locator('td:has-text("LOAN-000001")').count()) === 0)
+  await a.goto(`${BASE}${loan3}`)
+  await a.waitForSelector('button:has-text("Undo consolidation")')
+  await a.click('button:has-text("Undo consolidation")')
+  check('Undo asks for a reason first', await a.locator('.modal button:has-text("Undo consolidation")').isDisabled())
+  await a.fill('#dlg-input', 'smoke test undo')
+  await a.click('.modal button:has-text("Undo consolidation")')
+  await a.waitForSelector('h1:has-text("Smoke Customer")')
+  check('After undo the outstanding is back to 46,000 and both loans are active again', (await dash()).includes('46,000.00'))
+  await a.goto(`${BASE}/loans`)
+  await a.waitForSelector('td:has-text("LOAN-000002")')
+  check('The loans list shows LOAN-000001 and LOAN-000002 active and the undone loan gone', (await a.locator('tr:has-text("LOAN-000001") .badge-info').count()) === 1 && (await a.locator('td:has-text("LOAN-000003")').count()) === 0)
+
   // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
-  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/users', '/users/new', '/audit-logs', '/settings']
-  const STAFF_DENIED = new Set(['/customers/new', '/loans/new', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
-  const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
+  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/loans/consolidate', '/collections', '/collections/calendar', '/receipts', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/users', '/users/new', '/audit-logs', '/settings']
+  const STAFF_DENIED = new Set(['/customers/new', '/loans/new', '/loans/consolidate', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
+  const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings' && r !== '/loans/consolidate'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
   const problems = []
   for (const [roleName, page, allowedFn] of roles) {
     const errors = []

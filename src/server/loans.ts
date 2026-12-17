@@ -179,6 +179,8 @@ export async function deleteLoan(ctx: ServerContext, actor: Actor, rawInput: unk
     const before = loanSnap.data() as Omit<LoanRow, 'id'> | undefined
     if (!before) throw new CommandError('Loan not found.', 404)
     if (before.deleted_at) return { deleted: true as const }
+    if (before.status === 'consolidated') throw new CommandError('This loan was rolled into another loan. Undo that consolidation instead of deleting it.', 409)
+    if (before.consolidated_from?.length) throw new CommandError('This loan was created by a consolidation. Use "Undo consolidation" instead of deleting it.', 409)
     if (!payments.empty) throw new CommandError('This loan has recorded payments. Reverse those collections first, then delete the loan.', 409)
     const now = ctx.now().toISOString()
     tx.update(loanRef, { deleted_at: now, deleted_by: actor.uid, updated_at: now })

@@ -70,7 +70,7 @@ The PDF button uses the browser's print-to-PDF; it was not exercised by the auto
 
 ## Not ported (by decision) — do not re-add without a new decision
 Partners, partner portal, partner capital transactions, interest rate configs/policies/settlements, legacy investor ledger, broker commission,
-loan consolidation (+ conversion/relabel scripts), Renumber Codes, one-off backfill/cleanup/repair tools, local (localStorage) mode, `settings` scaffolding (to be built properly), `supabase/`.
+loan consolidation's draft/wizard/old-interest/mirror machinery (rebuilt in a smaller form, see docs/CONSOLIDATION.md), conversion/relabel scripts, Renumber Codes, one-off backfill/cleanup/repair tools, local (localStorage) mode, `settings` scaffolding (to be built properly), `supabase/`.
 
 ## Known leftovers
 * A few comments in `capitalEngine.ts` still mention IM service names (`expenseService`, "historical backfill"). Harmless; clean up in Phase 2.

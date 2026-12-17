@@ -22,7 +22,7 @@ export function LoansListPage() {
       <div className="toolbar">
         <Field label="Status" htmlFor="status">
           <select id="status" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option><option value="active">Active</option><option value="overdue">Overdue</option><option value="closed">Closed</option>
+            <option value="">All</option><option value="active">Active</option><option value="overdue">Overdue</option><option value="closed">Closed</option><option value="consolidated">Consolidated</option>
           </select>
         </Field>
         {!loading && <span className="toolbar-count muted small">{rows.length} of {data?.loans.length ?? 0}</span>}

@@ -55,6 +55,21 @@ describe('buildCustomerStatement', () => {
   })
 })
 
+describe('customer statement with a consolidation', () => {
+  const rolled = { ...loan('L1', 'LOAN-000001', '3000.30'), status: 'consolidated' } as LoanRow
+  const merged = loan('N1', 'LOAN-000005', '5000.00', '2027-02-10')
+  const s = buildCustomerStatement(customer, [rolled, merged], [...rows, inst('h', 'N1', 1, '2027-01-10', '1000.10', '1000.10'), inst('f', 'N1', 2, '2027-04-10', '3999.90', '0.00')], [pay('p1', 'L1', '2027-01-10', '1000.10', '2027-01-10T05:00:00Z')], '2027-02-15')
+  it('lists the rolled loan but totals only live loans, so nothing is counted twice', () => {
+    expect(s.loans.map((l) => l.loan.loan_code)).toEqual(['LOAN-000001', 'LOAN-000005'])
+    expect(s.totalRepayment).toBe('5000.00')
+    expect(s.collected).toBe('1000.10')
+    expect(s.outstanding).toBe('3999.90')
+  })
+  it('keeps the real payment made on the rolled loan in the payment list', () => {
+    expect(s.payments.map((p) => p.id)).toEqual(['p1'])
+  })
+})
+
 describe('messages', () => {
   it('state the same figures as the statement', () => {
     const s = buildLoanStatement(L1, rows, [], '2027-02-15')

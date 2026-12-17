@@ -50,6 +50,12 @@ describe('every state-changing command writes an audit entry', () => {
     await run('setInstallmentPenalty', 'loan_installments', { installmentId: installments[1].id, penaltyAmount: '250' })
     await run('setInstallmentPenalty', 'loan_installments', { installmentId: installments[1].id, penaltyAmount: '0' })
     await run('correctLoanSchedule', 'loans', { requestId: rid(), loanId: loan.id, baseVersion: 1, reason: 'customer asked', lines: [{ installmentId: installments[0].id, dueDate: '2027-03-05', amount: '10000.00' }, { installmentId: installments[1].id, dueDate: '2027-04-05', amount: '10000.00' }, { installmentId: installments[2].id, dueDate: '2027-05-05', amount: '16000.00' }] })
+    // consolidation: roll two fresh loans of a second customer into one, then undo it (both must leave audit entries)
+    const c2 = await run<{ id: string }>('createCustomer', 'customers', { requestId: rid(), name: 'Anu', mobile: '9876543211' })
+    const r1 = await runCommand(ctx(), admin, 'createLoan', { requestId: rid(), customerId: c2.id, loanAmount: '1000.00', interestAmount: '0', numberOfInstallments: 1, repaymentFrequency: 'monthly', startDate: '2027-03-31', loanIssueDate: '2027-02-01' }) as { loan: { id: string } }
+    const r2 = await runCommand(ctx(), admin, 'createLoan', { requestId: rid(), customerId: c2.id, loanAmount: '2000.00', interestAmount: '0', numberOfInstallments: 1, repaymentFrequency: 'monthly', startDate: '2027-03-31', loanIssueDate: '2027-02-01' }) as { loan: { id: string } }
+    const merged = await run<{ loan: { id: string } }>('consolidateLoans', 'loans', { requestId: rid(), customerId: c2.id, sourceLoanIds: [r1.loan.id, r2.loan.id], newMoney: '0', newInterest: '0', loanIssueDate: '2027-02-10', repaymentFrequency: 'monthly', forward: { dueDates: ['2027-04-30'], installmentAmounts: ['3000.00'] } })
+    await run('reverseConsolidation', 'loans', { loanId: merged.loan.id, reason: 'test undo' })
     await run('deleteLoan', 'loans', { loanId: loan.id })
     await run('deleteCustomer', 'customers', { customerId: customer.id })
 

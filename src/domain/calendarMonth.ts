@@ -1,6 +1,7 @@
 // The month view of the Collection Calendar as plain data. Every date shown is a STORED installment due date (nothing is
 // regenerated here); all sums go through the engine's exact-decimal helpers.
 import { buildMonthGrid, dayStatus, monthBounds, summarizeInstallments, type CalendarDay, type DayStatus, type InstallmentTotals } from '../engine/collectionCalendarEngine'
+import { isLiveLoan, isTransferredHistory } from './liveLoans'
 import type { CustomerRow, LoanInstallmentRow, LoanRow } from '../types/database.types'
 
 export interface CalendarEntry {
@@ -23,10 +24,10 @@ export interface CalendarModel {
 
 export function buildCalendarModel(month: string, installments: LoanInstallmentRow[], loans: LoanRow[], customers: CustomerRow[], today: string): CalendarModel {
   const { from, to } = monthBounds(month)
-  const loanById = new Map(loans.filter((l) => !l.deleted_at).map((l) => [l.id, l]))
+  const loanById = new Map(loans.filter(isLiveLoan).map((l) => [l.id, l]))
   const customerById = new Map(customers.map((c) => [c.id, c]))
   const entries: CalendarEntry[] = installments
-    .filter((i) => i.due_date >= from && i.due_date <= to && loanById.has(i.loan_id))
+    .filter((i) => i.due_date >= from && i.due_date <= to && loanById.has(i.loan_id) && !isTransferredHistory(i))
     .map((installment) => {
       const loan = loanById.get(installment.loan_id) as LoanRow
       return { installment, loan, customer: customerById.get(loan.customer_id) }

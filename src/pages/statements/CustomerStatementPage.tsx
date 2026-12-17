@@ -51,7 +51,7 @@ export function CustomerStatementPage() {
                 {st.loans.map((l) => (
                   <tr key={l.loan.id}>
                     <td><Link to={`/loans/${l.loan.id}/statement`}>{l.loan.loan_code}</Link></td><td>{formatDateDMY(l.loan.loan_issue_date)}</td>
-                    <td className="num"><Money value={l.totalRepayment} /></td><td className="num"><Money value={l.collected} /></td><td className="num"><Money value={l.outstanding} /></td><td className="num"><Money value={l.overdue} /></td>
+                    {l.loan.status === 'consolidated' ? <td className="num muted" colSpan={4}>Rolled into a newer loan</td> : <><td className="num"><Money value={l.totalRepayment} /></td><td className="num"><Money value={l.collected} /></td><td className="num"><Money value={l.outstanding} /></td><td className="num"><Money value={l.overdue} /></td></>}
                     <td><StatusBadge status={effectiveLoanStatus(l.loan, data.installments.filter((i) => i.loan_id === l.loan.id), today)} /></td>
                   </tr>
                 ))}

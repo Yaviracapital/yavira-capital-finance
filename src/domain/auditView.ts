@@ -45,6 +45,8 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
     }
     case 'loans':
       if (e.action === 'schedule_corrected') return { title: `Corrected the repayment schedule (now version ${typeof n?.schedule_version === 'number' ? n.schedule_version : '?'})${pick(n, 'reason') ? ` — ${pick(n, 'reason')}` : ''}`, link: id ? `/loans/${id}` : null }
+      if (n && Array.isArray(n.rolled_loan_codes)) return { title: `Consolidated ${(n.rolled_loan_codes as string[]).join(', ')} into loan ${pick(n, 'loan_code') ?? ''}${pick(n, 'new_money') && Number(pick(n, 'new_money')) > 0 ? ` with new money of ${money(n, 'new_money')}` : ''}`.replace(/\s+/g, ' ').trim(), link: id ? `/loans/${id}` : null }
+      if (n && n.consolidation_undone === true) return { title: `Undid the consolidation that created loan ${pick(o, 'loan_code') ?? ''}${pick(n, 'reason') ? ` — ${pick(n, 'reason')}` : ''}`.replace(/\s+/g, ' ').trim(), link: id ? `/loans/${id}` : null }
       return { title: `${e.action === 'loan_creation' ? 'Created' : verb(e.action)} loan ${pick(n ?? o, 'loan_code') ?? ''} for ${money(n ?? o, 'loan_amount') || 'an amount'}`.replace(/\s+/g, ' ').trim(), link: id && e.action !== 'delete' ? `/loans/${id}` : null }
     case 'collections':
       return {

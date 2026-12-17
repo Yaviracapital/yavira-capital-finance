@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getCustomer, getLoan, listCollectionsForLoan, listInstallments, listRevisions, listUsers } from '../../data/read'
+import { isTransferredHistory } from '../../domain/liveLoans'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { useAuth } from '../../auth/AuthContext'
 import { can } from '../../auth/roles'
@@ -8,7 +9,7 @@ import { callCommand, newRequestId } from '../../lib/commandApi'
 import { calculateOutstanding, effectiveLoanStatus, sumMoney } from '../../engine/financialEngine'
 import { COLLECTION_PAYMENT_MODE_OPTIONS, paymentModeLabel } from '../../engine/paymentModes'
 import { todayInBusinessZone } from '../../domain/businessDate'
-import { BackLink, cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader, StatusBadge, TableEmpty, TableWrap, useDialogs } from '../../components/ui'
+import { Alert, BackLink, cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader, StatusBadge, TableEmpty, TableWrap, useDialogs } from '../../components/ui'
 import { formatDateDMY, formatDateTimeDMY } from '../../utils/date'
 import { buildLoanCreatedMessage, openWhatsAppShare, toWhatsAppPhone } from '../../utils/whatsappShare'
 import type { CollectionRow, LoanInstallmentRow, PaymentMode } from '../../types/database.types'
@@ -26,14 +27,17 @@ export function LoanDetailPage() {
     const [installments, collections, customer] = await Promise.all([listInstallments(id), listCollectionsForLoan(id), getCustomer(loan.customer_id)])
     // Schedule history is Manager+ only (security rules), so Staff never request it.
     const [revisions, users] = can(role, 'loans', 'update') ? await Promise.all([listRevisions(id), listUsers()]) : [[], []]
-    return { loan, installments, collections, customer, revisions, users }
+    // A loan made by a consolidation shows the payments made on the loans rolled into it; a rolled loan shows where it went.
+    const sources = loan.consolidated_from?.length ? await Promise.all(loan.consolidated_from.map(async (sid) => ({ loan: await getLoan(sid), payments: await listCollectionsForLoan(sid) }))) : []
+    const rolledInto = loan.consolidated_into ? await getLoan(loan.consolidated_into) : undefined
+    return { loan, installments, collections, customer, revisions, users, sources, rolledInto }
   }, [id])
   const [paying, setPaying] = useState<LoanInstallmentRow | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   if (loading) return <Loading />
   if (error || !data) return <div className="card"><ErrorNote message={error ?? 'Loan not found.'} /><BackLink to="/loans">Loans</BackLink></div>
-  const { loan, installments, collections, customer, revisions, users } = data
+  const { loan, installments, collections, customer, revisions, users, sources, rolledInto } = data
   const userName = new Map(users.map((u) => [u.id, u.full_name]))
   const today = todayInBusinessZone()
   const collected = sumMoney(installments.map((i) => i.amount_paid))
@@ -65,6 +69,17 @@ export function LoanDetailPage() {
     const message = buildLoanCreatedMessage({ customerName: customer?.name ?? '', loanCode: loan.loan_code, loanAmount: loan.loan_amount, interestAmount: loan.interest_amount, totalRepayment: loan.total_repayment, numberOfInstallments: loan.number_of_installments, repaymentFrequency: FREQUENCY_TEXT[loan.repayment_frequency] ?? loan.repayment_frequency, startDate: loan.start_date, endDate: loan.end_date })
     if (!openWhatsAppShare(message, toWhatsAppPhone(customer?.mobile))) setActionError('Your browser blocked the WhatsApp window. Allow pop-ups for this site and try again.')
   }
+  async function undoConsolidation() {
+    const reason = await dialogs.prompt({ title: 'Undo this consolidation?', message: `${loan.loan_code} will be removed, the loans rolled into it will reopen exactly as they were, and any new money handed over will be reversed in the cash ledger.`, label: 'Reason', required: true, confirmLabel: 'Undo consolidation' })
+    if (!reason) return
+    setActionError(null)
+    try {
+      await callCommand('reverseConsolidation', { loanId: loan.id, reason })
+      navigate(`/customers/${loan.customer_id}`)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Could not undo the consolidation.')
+    }
+  }
   async function removeLoan() {
     if (!(await dialogs.confirm({ title: `Delete loan ${loan.loan_code}?`, message: 'Its disbursement will be reversed in the ledger.', confirmLabel: 'Delete loan', danger: true }))) return
     try {
@@ -86,11 +101,15 @@ export function LoanDetailPage() {
           <Link className="btn secondary no-print" to={`/loans/${loan.id}/statement`}>Statement</Link>
           <button type="button" className="secondary no-print" onClick={() => window.print()}>Print schedule</button>
           <button type="button" className="secondary no-print" onClick={shareLoan}>Send on WhatsApp</button>
-          {can(role, 'loans', 'update') && status !== 'closed' && installments.some((i) => !(i.status !== 'unpaid' || Number(i.amount_paid) > 0)) && <Link className="btn secondary no-print" to={`/loans/${loan.id}/correct-schedule`}>Correct schedule</Link>}
-          {can(role, 'loans', 'delete') && <button type="button" className="secondary no-print" onClick={() => void removeLoan()}>Delete loan</button>}
+          {can(role, 'loans', 'update') && status !== 'closed' && status !== 'consolidated' && installments.some((i) => !(i.status !== 'unpaid' || Number(i.amount_paid) > 0)) && <Link className="btn secondary no-print" to={`/loans/${loan.id}/correct-schedule`}>Correct schedule</Link>}
+          {can(role, 'loans', 'delete') && (status === 'active' || status === 'overdue') && <Link className="btn secondary no-print" to={`/loans/consolidate?customer=${loan.customer_id}&loan=${loan.id}`}>Consolidate / top up</Link>}
+          {can(role, 'loans', 'delete') && (loan.consolidated_from?.length ?? 0) > 0 && collections.length === 0 && <button type="button" className="secondary no-print" onClick={() => void undoConsolidation()}>Undo consolidation</button>}
+          {can(role, 'loans', 'delete') && status !== 'consolidated' && !loan.consolidated_from?.length && <button type="button" className="secondary no-print" onClick={() => void removeLoan()}>Delete loan</button>}
         </>}
       />
       <ErrorNote message={actionError} />
+      {rolledInto && <Alert tone="info">This loan was rolled into <Link to={`/loans/${rolledInto.id}`}>{rolledInto.loan_code}</Link>. Its balance now lives on that loan, and its payments are part of that loan's history.</Alert>}
+      {sources.length > 0 && <Alert tone="info">Created by consolidating {sources.map((s, i) => <span key={s.loan?.id ?? i}>{i > 0 && ', '}{s.loan ? <Link to={`/loans/${s.loan.id}`}>{s.loan.loan_code}</Link> : 'a loan'}</span>)}. The leading paid rows are payments made on those loans before the consolidation.</Alert>}
       <div className="summary-strip">
         <div><span className="s-label">Loan amount</span><span className="s-value"><Money value={loan.loan_amount} /></span></div>
         <div><span className="s-label">Interest</span><span className="s-value"><Money value={loan.interest_amount} /></span></div>
@@ -113,8 +132,8 @@ export function LoanDetailPage() {
               <tr key={i.id} className={late ? 'row-late' : undefined}>
                 <td>{i.installment_number}</td><td>{formatDateDMY(i.due_date)}</td><td className="num"><Money value={i.installment_amount} /></td><td className="num"><Money value={i.amount_paid} /></td><td className="num"><Money value={i.remaining_amount} /></td>
                 <td>{Number(i.penalty_amount ?? 0) > 0 ? <Money value={i.penalty_amount} /> : '—'}{can(role, 'installments', 'update') && <button type="button" className="secondary no-print btn-sm" onClick={() => void setPenalty(i)}>{Number(i.penalty_amount ?? 0) > 0 ? 'Edit' : 'Set'}</button>}</td>
-                <td><StatusBadge status={i.status} />{late && <span className="badge badge-bad">overdue</span>}</td>
-                <td className="no-print">{i.status !== 'paid' && can(role, 'collections', 'create') && status !== 'closed' && <button type="button" className="btn-sm" onClick={() => setPaying(i)}>Record payment</button>}</td>
+                <td><StatusBadge status={i.status} />{late && <span className="badge badge-bad">overdue</span>}{isTransferredHistory(i) && <span className="badge badge-muted">history</span>}</td>
+                <td className="no-print">{i.status !== 'paid' && can(role, 'collections', 'create') && status !== 'closed' && status !== 'consolidated' && <button type="button" className="btn-sm" onClick={() => setPaying(i)}>Record payment</button>}</td>
               </tr>
             )
           })}
@@ -141,6 +160,21 @@ export function LoanDetailPage() {
         </section>
       )}
 
+      {sources.some((s) => s.payments.length > 0) && (
+        <section className="section">
+          <h2>Transferred history</h2>
+          <p className="muted small">Payments made on the loans rolled into this one. They are not new cash and are listed here for reference.</p>
+          <TableWrap>
+            <table className="table">
+              <thead><tr><th>Receipt</th><th>Date</th><th>Loan</th><th className="num">Amount</th></tr></thead>
+              <tbody>
+                {sources.flatMap((s) => s.payments.map((p) => ({ p, code: s.loan?.loan_code ?? '' }))).sort((a, b) => a.p.payment_date.localeCompare(b.p.payment_date)).map(({ p, code }) => <tr key={p.id}><td><Link to={`/receipts/${p.id}`}>{p.receipt_number}</Link></td><td>{formatDateDMY(p.payment_date)}</td><td>{code}</td><td className="num"><Money value={p.payment_amount} /></td></tr>)}
+              </tbody>
+            </table>
+          </TableWrap>
+        </section>
+      )}
+
       <section className="section">
       <h2>Payments</h2>
       <TableWrap>
@@ -150,7 +184,7 @@ export function LoanDetailPage() {
           {collections.map((c) => (
             <tr key={c.id}>
               <td><Link to={`/receipts/${c.id}`}>{c.receipt_number}</Link></td><td>{formatDateDMY(c.payment_date)}</td><td className="num"><Money value={c.payment_amount} /></td><td>{paymentModeLabel(c.payment_mode)}</td>
-              <td>{can(role, 'collections', 'delete') && <button type="button" className="secondary btn-sm" onClick={() => void reverse(c)}>Reverse</button>}</td>
+              <td>{can(role, 'collections', 'delete') && status !== 'consolidated' && <button type="button" className="secondary btn-sm" onClick={() => void reverse(c)}>Reverse</button>}</td>
             </tr>
           ))}
           {collections.length === 0 && <TableEmpty colSpan={5} icon="receipt" title="No payments yet">Payments recorded against this loan will appear here.</TableEmpty>}

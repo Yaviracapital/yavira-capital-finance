@@ -31,7 +31,7 @@ Sign-off rule: Phase 1 does not start until every item marked **BLOCKER** is `DE
 | B-7 | Processing fee, documentation charge, GST/tax, insurance | None | None / add fee fields + ledger types | Decide with accountant | INPUT NEEDED: fees/GST/insurance policy (default is 'decide with accountant') | OPEN |
 | B-8 | Loan limits | Max 300 installments; no min/max amount | Add min/max amount, tenure | Set explicit limits | INPUT NEEDED: min/max loan amount and tenure values | OPEN |
 | B-9 | Cancel a loan | Status exists but nothing can set it | Build cancel flow (reverses disbursement) / remove status | Remove for MVP; use delete-with-reversal (DB_Admin) | Accepted recommended default (owner, 2026-12-16) | DECIDED |
-| B-10 | Loan consolidation / rollover | Large IM-specific module | Exclude · include later | **Defer** (DEFERRED) unless Yavira rolls loans over | Deferred: excluded from MVP (owner, 2026-12-16) | DEFERRED |
+| B-10 | Loan consolidation / rollover | Large IM-specific module | Exclude · include later | **Defer** (DEFERRED) unless Yavira rolls loans over | DECIDED 2026-12-17: include, using IM's method (original agreed repayment carried, paid history copied as paid rows). DB_Admin only; undo allowed until the new loan has a payment. See docs/CONSOLIDATION.md | DONE |
 | B-11 | Customer data required for a loan | Name, mobile, address/area/district/state, occupation, reference; no KYC, guarantor or collateral | Add KYC IDs, documents (needs Firebase Storage), guarantor, collateral | Decide compliance minimum (see F-1) | BLOCKED by F-1: compliance minimum decides KYC/guarantor/collateral fields | OPEN |
 
 ## C. Brokers / agents (BLOCKER if Yavira pays commission)

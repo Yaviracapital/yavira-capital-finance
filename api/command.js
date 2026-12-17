@@ -873,6 +873,8 @@ async function deleteLoan(ctx, actor, rawInput) {
     const before = loanSnap.data();
     if (!before) throw new CommandError("Loan not found.", 404);
     if (before.deleted_at) return { deleted: true };
+    if (before.status === "consolidated") throw new CommandError("This loan was rolled into another loan. Undo that consolidation instead of deleting it.", 409);
+    if (before.consolidated_from?.length) throw new CommandError('This loan was created by a consolidation. Use "Undo consolidation" instead of deleting it.', 409);
     if (!payments.empty) throw new CommandError("This loan has recorded payments. Reverse those collections first, then delete the loan.", 409);
     const now = ctx.now().toISOString();
     tx.update(loanRef, { deleted_at: now, deleted_by: actor.uid, updated_at: now });
@@ -1032,6 +1034,7 @@ async function reverseCollection(ctx, actor, rawInput) {
     ]);
     const loan = loanSnap.exists ? { id: loanSnap.id, ...loanSnap.data() } : void 0;
     if (!loan) throw new CommandError("Loan not found.", 404);
+    if (loan.status === "consolidated") throw new CommandError("This loan was rolled into another loan, so its payments are part of that loan's history and cannot be reversed. Undo the consolidation first.", 409);
     const installments = instSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const target = installments.find((i) => i.id === before.installment_id);
     if (!target) throw new CommandError("Installment not found for this loan.", 404);
@@ -1589,8 +1592,323 @@ async function updateBusinessProfile(ctx, actor, rawInput) {
   });
 }
 
-// src/server/ledger.ts
+// src/server/consolidation.ts
+import Decimal5 from "decimal.js";
+
+// src/domain/consolidation.ts
 import Decimal4 from "decimal.js";
+var ConsolidationError = class extends Error {
+};
+function sourcePayments(source) {
+  const own = source.collections.filter((c) => !c.deleted_at).map((c) => ({ date: c.payment_date, amount: toMoney(c.payment_amount) }));
+  const inherited = source.installments.filter((i) => new Decimal4(i.consolidation_transfer_paid_amount ?? "0").greaterThan(0)).map((i) => ({ date: i.due_date, amount: toMoney(i.consolidation_transfer_paid_amount) }));
+  return [...inherited, ...own];
+}
+function sourcePaid(source) {
+  return sumMoney(source.installments.map((i) => i.amount_paid));
+}
+function sourceProblem(source) {
+  const { loan } = source;
+  const code = loan.loan_code;
+  if (loan.deleted_at) return `${code} has been deleted.`;
+  if (loan.status === "consolidated") return `${code} was already rolled into another loan.`;
+  if (loan.status === "cancelled") return `${code} is cancelled.`;
+  if (new Decimal4(calculateOutstanding(toMoney(loan.total_repayment), sourcePaid(source))).lessThanOrEqualTo(0)) return `${code} is fully paid; there is nothing to roll over.`;
+  const recorded = sumMoney(sourcePayments(source).map((p) => p.amount));
+  if (!new Decimal4(recorded).equals(sourcePaid(source))) return `${code}: its recorded payments (${recorded}) do not match what its schedule shows as paid (${sourcePaid(source)}). Fix that first; nothing was changed.`;
+  return null;
+}
+function consolidationFigures(sources, newMoney, newInterest) {
+  const carriedForward = sumMoney(sources.map((s) => toMoney(s.loan.total_repayment)));
+  const historyPaid = sumMoney(sources.map(sourcePaid));
+  const money2 = toMoney(newMoney);
+  const interest = toMoney(newInterest);
+  const newComponent = toMoney(new Decimal4(money2).plus(interest));
+  const newTotal = toMoney(new Decimal4(carriedForward).plus(newComponent));
+  return {
+    carriedForward,
+    historyPaid,
+    pendingBalance: toMoney(new Decimal4(carriedForward).minus(historyPaid)),
+    newMoney: money2,
+    newInterest: interest,
+    newComponent,
+    newTotal,
+    loanAmount: toMoney(new Decimal4(newTotal).minus(interest)),
+    openingOutstanding: toMoney(new Decimal4(newTotal).minus(historyPaid)),
+    cashDisbursed: money2
+  };
+}
+function buildHistoryRows(sources) {
+  const byDate = /* @__PURE__ */ new Map();
+  for (const p of sources.flatMap(sourcePayments)) byDate.set(p.date, [...byDate.get(p.date) ?? [], p.amount]);
+  return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dueDate, amounts]) => ({ dueDate, amount: sumMoney(amounts) }));
+}
+var isMoney = (v) => typeof v === "string" && /^\d+(\.\d{1,2})?$/.test(v);
+function planConsolidation(customerId, sources, terms) {
+  if (sources.length === 0) throw new ConsolidationError("Choose at least one loan to roll over.");
+  if (new Set(sources.map((s) => s.loan.id)).size !== sources.length) throw new ConsolidationError("The same loan was chosen twice.");
+  for (const s of sources) {
+    if (s.loan.customer_id !== customerId) throw new ConsolidationError(`${s.loan.loan_code} belongs to a different customer.`);
+    const problem = sourceProblem(s);
+    if (problem) throw new ConsolidationError(problem);
+  }
+  if (!isMoney(terms.newMoney) || !isMoney(terms.newInterest)) throw new ConsolidationError("New money and its interest must be amounts with at most 2 decimals.");
+  if (sources.length === 1 && new Decimal4(terms.newMoney).isZero()) throw new ConsolidationError("Choose at least two loans, or add new money to top up this one.");
+  if (new Decimal4(terms.newInterest).greaterThan(0) && new Decimal4(terms.newMoney).isZero()) throw new ConsolidationError("Interest can only be charged on new money. Enter the money handed over, or set the interest to 0.");
+  const figures = consolidationFigures(sources, terms.newMoney, terms.newInterest);
+  const history = buildHistoryRows(sources);
+  const { dueDates: forwardDates, installmentAmounts: forwardAmounts } = terms.forward;
+  if (forwardDates.length === 0 || forwardDates.length !== forwardAmounts.length) throw new ConsolidationError("Provide one due date and one amount for every forward installment.");
+  if (history.length + forwardDates.length > BUSINESS.limits.maxInstallments) {
+    throw new ConsolidationError(`The new loan would have ${history.length + forwardDates.length} rows (${history.length} for payments already made plus ${forwardDates.length} ahead); the limit is ${BUSINESS.limits.maxInstallments}. Use fewer forward installments.`);
+  }
+  if (new Decimal4(figures.openingOutstanding).lessThanOrEqualTo(0)) throw new ConsolidationError("Nothing is left to schedule on the new loan.");
+  const lastPayment = history.length ? history[history.length - 1].dueDate : null;
+  if (lastPayment && forwardDates[0] <= lastPayment) throw new ConsolidationError(`The first new installment must be after the last payment already made (${lastPayment}).`);
+  const forward = forwardAmounts.map((a) => toMoney(a));
+  const forwardTotal = sumMoney(forward);
+  if (!new Decimal4(forwardTotal).equals(figures.openingOutstanding)) {
+    throw new ConsolidationError(`The new installments add up to ${forwardTotal}, but ${figures.openingOutstanding} is still to be repaid (what is left on the old loans plus the new component).`);
+  }
+  const dueDates = [...history.map((h) => h.dueDate), ...forwardDates];
+  const amounts = [...history.map((h) => h.amount), ...forward];
+  const check = validateScheduleLines(dueDates.map((dueDate, i) => ({ installmentNumber: i + 1, dueDate, installmentAmount: amounts[i], locked: false })), figures.newTotal);
+  if (!check.ok) throw new ConsolidationError(check.issues.map((i) => i.message).join(" "));
+  return {
+    figures,
+    history,
+    dueDates,
+    amounts,
+    transferred: amounts.map((a, i) => i < history.length ? a : "0.00"),
+    interestAmount: figures.newInterest,
+    splits: splitInstallmentPrincipalInterest(amounts, figures.newInterest)
+  };
+}
+
+// src/server/consolidation.ts
+var MAX_SOURCES = 10;
+function stringList(v, label, max) {
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new CommandError(`${label} must be a list of text values.`);
+  if (v.length > max) throw new CommandError(`${label} may have at most ${max} entries.`);
+  return v;
+}
+async function consolidateLoans(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const reqId = requestId(input);
+  const customerId = reqStr(input, "customerId", 100);
+  const sourceIds = [...new Set(stringList(input.sourceLoanIds, "sourceLoanIds", MAX_SOURCES))];
+  if (sourceIds.length === 0) throw new CommandError("Choose at least one loan to roll over.");
+  const newMoney = money(input, "newMoney", { allowZero: true });
+  const newInterest = money(input, "newInterest", { allowZero: true });
+  const issueDate = isoDate(input, "loanIssueDate");
+  const frequency = reqStr(input, "repaymentFrequency");
+  if (!BUSINESS.offeredFrequencies.includes(frequency)) throw new CommandError(`Repayment frequency "${frequency}" is not offered.`);
+  const customDays = input.customFrequencyDays === void 0 || input.customFrequencyDays === null ? null : Number(input.customFrequencyDays);
+  const forwardIn = asObject(input.forward);
+  const forward = { dueDates: stringList(forwardIn.dueDates, "forward.dueDates", BUSINESS.limits.maxInstallments), installmentAmounts: stringList(forwardIn.installmentAmounts, "forward.installmentAmounts", BUSINESS.limits.maxInstallments) };
+  const contactNumber = str(input, "contactNumber", { max: 20 });
+  if (contactNumber && !/^\d{10}$/.test(contactNumber)) throw new CommandError("Contact number must be exactly 10 digits.");
+  const contactPerson = str(input, "contactPerson", { max: 120 });
+  const loanId = `loan_${reqId}`;
+  const consolidationId = `cons_${reqId}`;
+  return ctx.db.runTransaction(async (tx) => {
+    const loanRef = ctx.db.collection("loans").doc(loanId);
+    const [existing, customerSnap, sourceSnaps] = await Promise.all([tx.get(loanRef), tx.get(ctx.db.collection("customers").doc(customerId)), Promise.all(sourceIds.map((id) => tx.get(ctx.db.collection("loans").doc(id))))]);
+    if (existing.exists) {
+      const instSnap = await tx.get(ctx.db.collection("loan_installments").where("loan_id", "==", loanId));
+      const installments2 = instSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.installment_number - b.installment_number);
+      return { loan: { id: loanId, ...existing.data() }, installments: installments2, alreadyDone: true };
+    }
+    const customer = customerSnap.data();
+    if (!customer || customer.deleted_at || !customer.active) throw new CommandError("Customer not found or inactive.", 404);
+    for (const [i, snap] of sourceSnaps.entries()) if (!snap.exists) throw new CommandError(`Loan ${sourceIds[i]} was not found.`, 404);
+    const sources = await Promise.all(sourceSnaps.map(async (snap) => {
+      const [instSnap, colSnap] = await Promise.all([
+        tx.get(ctx.db.collection("loan_installments").where("loan_id", "==", snap.id)),
+        tx.get(ctx.db.collection("collections").where("loan_id", "==", snap.id).where("deleted_at", "==", null))
+      ]);
+      return {
+        loan: { id: snap.id, ...snap.data() },
+        installments: instSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        collections: colSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      };
+    }));
+    let plan;
+    try {
+      plan = planConsolidation(customerId, sources, { newMoney, newInterest, forward });
+    } catch (e) {
+      if (e instanceof ConsolidationError) throw new CommandError(e.message, 409);
+      throw e;
+    }
+    const { figures } = plan;
+    const { pool, commit: commitPool } = await loadOrPlanPool(tx, ctx, actor, null);
+    const loanCounter = await reserveCounter(tx, ctx.db, "loan_code");
+    const now = ctx.now().toISOString();
+    commitPool();
+    loanCounter.commit();
+    const loan = {
+      id: loanId,
+      loan_code: formatCode(BUSINESS.codePrefixes.loan, loanCounter.value),
+      customer_id: customerId,
+      loan_amount: figures.loanAmount,
+      interest_amount: figures.newInterest,
+      total_repayment: figures.newTotal,
+      number_of_installments: plan.dueDates.length,
+      repayment_frequency: frequency,
+      custom_frequency_days: customDays,
+      monthly_payment_dates: null,
+      start_date: plan.dueDates[0],
+      end_date: plan.dueDates[plan.dueDates.length - 1],
+      loan_issue_date: issueDate,
+      status: createLoanStatusValue(),
+      contact_person: contactPerson,
+      contact_number: contactNumber,
+      capital_pool_id: pool.id,
+      schedule_version: 1,
+      consolidated_from: sources.map((s) => s.loan.id),
+      consolidated_into: null,
+      consolidation_id: consolidationId,
+      created_by: actor.uid,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      deleted_by: null
+    };
+    const loanDoc = { ...loan };
+    delete loanDoc.id;
+    tx.set(loanRef, loanDoc);
+    const historyCount = plan.history.length;
+    const installments = plan.dueDates.map((due, i) => {
+      const isHistory = i < historyCount;
+      return {
+        id: `${loanId}_i${i + 1}`,
+        loan_id: loanId,
+        installment_number: i + 1,
+        due_date: due,
+        installment_amount: plan.amounts[i],
+        amount_paid: isHistory ? plan.amounts[i] : "0.00",
+        remaining_amount: isHistory ? "0.00" : plan.amounts[i],
+        status: isHistory ? "paid" : "unpaid",
+        payment_date: isHistory ? due : null,
+        remarks: isHistory ? "Paid before the loans were consolidated" : null,
+        penalty_amount: "0.00",
+        principal_component: plan.splits[i].principalComponent,
+        interest_component: plan.splits[i].interestComponent,
+        ...isHistory ? { consolidation_transfer_paid_amount: plan.transferred[i] } : {},
+        created_at: now,
+        updated_at: now
+      };
+    });
+    for (const inst of installments) {
+      const doc = { ...inst };
+      delete doc.id;
+      tx.set(ctx.db.collection("loan_installments").doc(inst.id), doc);
+    }
+    if (new Decimal5(figures.cashDisbursed).greaterThan(0)) {
+      const ledger = {
+        capital_pool_id: pool.id,
+        date: issueDate,
+        type: "loan_disbursement",
+        direction: directionForCapitalTransactionType("loan_disbursement"),
+        amount: figures.cashDisbursed,
+        reference_type: "loan",
+        reference_id: loanId,
+        description: "New money handed over when loans were consolidated",
+        created_by: actor.uid,
+        created_at: now
+      };
+      tx.set(ctx.db.collection("capital_transactions").doc(`loan_disbursement_${loanId}`), ledger);
+    }
+    const revision = {
+      loan_id: loanId,
+      version: 1,
+      action: "activated",
+      reason: "Created by consolidating loans",
+      before: null,
+      after: installments.map((i) => ({ installment_number: i.installment_number, due_date: i.due_date, installment_amount: i.installment_amount, principal_component: i.principal_component, interest_component: i.interest_component, amount_paid: i.amount_paid })),
+      draft_id: "",
+      actor_id: actor.uid,
+      created_at: now
+    };
+    tx.set(ctx.db.collection("schedule_revisions").doc(`${loanId}_v1`), revision);
+    const previousStatuses = {};
+    for (const s of sources) {
+      previousStatuses[s.loan.id] = s.loan.status;
+      tx.update(ctx.db.collection("loans").doc(s.loan.id), { status: "consolidated", consolidated_into: loanId, consolidation_id: consolidationId, updated_at: now });
+    }
+    const record = {
+      customer_id: customerId,
+      source_loan_ids: sources.map((s) => s.loan.id),
+      new_loan_id: loanId,
+      carried_forward: figures.carriedForward,
+      history_paid: figures.historyPaid,
+      pending_balance: figures.pendingBalance,
+      new_money: figures.newMoney,
+      new_interest: figures.newInterest,
+      opening_outstanding: figures.openingOutstanding,
+      previous_statuses: previousStatuses,
+      created_by: actor.uid,
+      created_at: now,
+      reversed_at: null,
+      reversed_by: null,
+      reversal_reason: null
+    };
+    tx.set(ctx.db.collection("loan_consolidations").doc(consolidationId), record);
+    writeAudit(tx, ctx, `aud_consolidate_${loanId}`, actor, "loan_creation", "loans", loanId, null, { ...loan, rolled_loan_codes: sources.map((s) => s.loan.loan_code), carried_forward: figures.carriedForward, history_paid: figures.historyPaid, new_money: figures.newMoney, opening_outstanding: figures.openingOutstanding });
+    return { loan, installments, alreadyDone: false };
+  });
+}
+async function reverseConsolidation(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const loanId = reqStr(input, "loanId", 100);
+  const reason = str(input, "reason", { required: true, max: 300 });
+  if (reason.length < 3) throw new CommandError("Give a reason (at least 3 characters).");
+  return ctx.db.runTransaction(async (tx) => {
+    const loanSnap = await tx.get(ctx.db.collection("loans").doc(loanId));
+    const loan = loanSnap.exists ? { id: loanSnap.id, ...loanSnap.data() } : void 0;
+    if (!loan) throw new CommandError("Loan not found.", 404);
+    if (!loan.consolidated_from?.length || !loan.consolidation_id) throw new CommandError("This loan was not created by a consolidation.", 409);
+    const recordRef = ctx.db.collection("loan_consolidations").doc(loan.consolidation_id);
+    const [recordSnap, payments, disb, ...sourceSnaps] = await Promise.all([
+      tx.get(recordRef),
+      tx.get(ctx.db.collection("collections").where("loan_id", "==", loanId).where("deleted_at", "==", null).limit(1)),
+      tx.get(ctx.db.collection("capital_transactions").doc(`loan_disbursement_${loanId}`)),
+      ...loan.consolidated_from.map((id) => tx.get(ctx.db.collection("loans").doc(id)))
+    ]);
+    const record = recordSnap.data();
+    if (!record) throw new CommandError("The consolidation record is missing. Contact the administrator.", 500);
+    if (record.reversed_at || loan.deleted_at) return { reversed: true, alreadyReversed: true };
+    if (!payments.empty) throw new CommandError("A payment has been recorded on the new loan, so the consolidation can no longer be undone. Reverse that payment first.", 409);
+    for (const [i, snap] of sourceSnaps.entries()) {
+      const s = snap.data();
+      if (!s || s.status !== "consolidated" || s.consolidated_into !== loanId) throw new CommandError(`${loan.consolidated_from?.[i]} is no longer in the state this consolidation left it; it cannot be undone automatically.`, 409);
+    }
+    const now = ctx.now().toISOString();
+    tx.update(ctx.db.collection("loans").doc(loanId), { deleted_at: now, deleted_by: actor.uid, updated_at: now });
+    if (disb.exists) {
+      const d = disb.data();
+      tx.set(ctx.db.collection("capital_transactions").doc(`loan_disbursement_reversal_${loanId}`), {
+        ...d,
+        type: "loan_disbursement_reversal",
+        direction: directionForCapitalTransactionType("loan_disbursement_reversal"),
+        description: "Reversal of new money handed over -- consolidation undone",
+        created_by: actor.uid,
+        created_at: now
+      });
+    }
+    for (const id of loan.consolidated_from) {
+      tx.update(ctx.db.collection("loans").doc(id), { status: record.previous_statuses[id] ?? "active", consolidated_into: null, updated_at: now });
+    }
+    tx.update(recordRef, { reversed_at: now, reversed_by: actor.uid, reversal_reason: reason });
+    writeAudit(tx, ctx, auditId(ctx, "aud_unconsolidate"), actor, "update", "loans", loanId, loan, { consolidation_undone: true, reason, restored_loan_ids: loan.consolidated_from });
+    return { reversed: true, alreadyReversed: false };
+  });
+}
+
+// src/server/ledger.ts
+import Decimal6 from "decimal.js";
 var MANUAL_KINDS = {
   owner_capital: "additional_capital",
   other_income: "other_income",
@@ -1622,7 +1940,7 @@ async function recordManualLedgerEntry(ctx, actor, rawInput) {
     const guard = kind === "owner_drawing" ? await reserveCounter(tx, ctx.db, "drawing_guard") : null;
     if (kind === "owner_drawing" && !BUSINESS.drawingsMayBreachReserve) {
       const rows = (await tx.get(ctx.db.collection("capital_transactions").where("capital_pool_id", "==", pool.id))).docs.map((d) => ({ id: d.id, ...d.data() }));
-      const cashAfter = new Decimal4(computeBusinessCash(rows, pool.id)).minus(amount);
+      const cashAfter = new Decimal6(computeBusinessCash(rows, pool.id)).minus(amount);
       if (cashAfter.lessThan(pool.minimum_reserve)) {
         throw new CommandError(`This drawing would take Business Cash to ${cashAfter.toFixed(2)}, below the minimum reserve of ${pool.minimum_reserve}. Nothing was saved.`, 409);
       }
@@ -1713,7 +2031,9 @@ var COMMANDS = {
   deleteUser,
   setInstallmentPenalty,
   correctLoanSchedule,
-  updateBusinessProfile
+  updateBusinessProfile,
+  consolidateLoans,
+  reverseConsolidation
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;

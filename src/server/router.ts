@@ -10,6 +10,7 @@ import { setInstallmentPenalty } from './installments'
 import { correctLoanSchedule } from './schedule'
 import { createUser, deleteUser, resetUserPassword, updateUser } from './users'
 import { updateBusinessProfile } from './settings'
+import { consolidateLoans, reverseConsolidation } from './consolidation'
 import { recordManualLedgerEntry, reverseManualLedgerEntry, setMinimumReserve } from './ledger'
 
 type Handler = (ctx: ServerContext, actor: Actor, input: unknown) => Promise<unknown>
@@ -39,6 +40,8 @@ export const COMMANDS: Record<string, Handler> = {
   setInstallmentPenalty,
   correctLoanSchedule,
   updateBusinessProfile,
+  consolidateLoans,
+  reverseConsolidation,
 }
 
 export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown): Promise<unknown> {
