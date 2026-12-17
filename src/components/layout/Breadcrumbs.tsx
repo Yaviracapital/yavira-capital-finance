@@ -14,7 +14,7 @@ const SEGMENTS: Record<string, string> = {
   payments: 'Payments received',
   dues: 'Dues and overdue',
   outstanding: 'Outstanding balances',
-  receipts: 'Receipt',
+  statement: 'Statement',
 }
 const looksLikeId = (s: string) => /^[0-9a-zA-Z_-]{18,}$/.test(s) || /^\d+$/.test(s)
 
