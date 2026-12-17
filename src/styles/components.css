@@ -203,3 +203,5 @@ input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; accent-
   .stat-value { font-size: 1.12rem; }
   .stat-icon { width: 28px; height: 28px; }
 }
+
+.form-card > .field { margin-bottom: 0.9rem; }

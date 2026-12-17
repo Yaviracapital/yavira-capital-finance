@@ -75,6 +75,9 @@ describe('every state-changing command writes an audit entry', () => {
     await run('deleteUser', 'profiles', { userId: created.profile.id })
 
     // Guard: a new command added to the router MUST be added above, or this fails.
-    expect(Object.keys(covered).sort()).toEqual(Object.keys(COMMANDS).sort())
+    // Read-only / telemetry commands change no business record, so they are the only ones allowed to leave no audit entry (backups audit once, when they begin).
+    const NO_AUDIT = ['reportClientError', 'listClientErrors']
+    await run('exportCollectionPage', 'backup', { collection: 'profiles', begin: true })
+    expect([...Object.keys(covered), ...NO_AUDIT].sort()).toEqual(Object.keys(COMMANDS).sort())
   })
 })
