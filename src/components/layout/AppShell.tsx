@@ -51,7 +51,7 @@ export function AppShell() {
             <div className="nav-group" key={g.label}>
               <div className="nav-group-label">{g.label}</div>
               {g.items.map((i) => (
-                <NavLink key={i.to} to={i.to} end={i.to === '/'} title={i.label} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
+                <NavLink key={i.to} to={i.to} end={i.to === '/' || i.exact} title={i.label} className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}>
                   <Icon name={i.icon} size={18} /><span className="nav-label">{i.label}</span>
                 </NavLink>
               ))}

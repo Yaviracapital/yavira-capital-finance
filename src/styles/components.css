@@ -196,3 +196,10 @@ input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; accent-
 .chip-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
 .chip-list li { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.4rem 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface-2); font-size: 0.84rem; font-weight: 600; color: var(--text-2); }
 .btn.btn-sm { padding: 0.25rem 0.65rem; }
+
+@media (max-width: 640px) {
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .stat-card { padding: 0.8rem 0.85rem; }
+  .stat-value { font-size: 1.12rem; }
+  .stat-icon { width: 28px; height: 28px; }
+}

@@ -8,6 +8,7 @@ const SEGMENTS: Record<string, string> = {
   edit: 'Edit',
   'correct-schedule': 'Correct schedule',
   'cash-ledger': 'Cash ledger',
+  calendar: 'Calendar',
   'audit-logs': 'Audit log',
   'collection-summary': 'Collection summary',
   payments: 'Payments received',

@@ -396,8 +396,32 @@ try {
   check('Phone: the Menu button opens the full navigation drawer with the logo', (await a.evaluate(() => Math.round(document.querySelector('.sidebar').getBoundingClientRect().left))) === 0 && (await a.locator('.sidebar .nav-label:has-text("Cash ledger")').isVisible()))
   await a.setViewportSize({ width: 1440, height: 900 })
 
+  // 16. Collection calendar
+  await m.setViewportSize({ width: 1440, height: 900 })
+  await m.goto(`${BASE}/collections/calendar`)
+  await m.waitForSelector('.cal-day.is-today.is-selected')
+  const monthNow = await m.textContent('.cal-title')
+  check('Calendar opens on the current month with today selected', /\d{4}$/.test(monthNow.trim()) && (await m.locator('.cal-day.is-today.is-selected').count()) === 1, monthNow)
+  const panel = await m.textContent('.cal-detail')
+  check('Today\'s panel lists the installment due today with its customer, loan and amount', panel.includes('Smoke Customer') && panel.includes('LOAN-000001') && panel.includes('10,000.00') && panel.includes('Due today'))
+  const waHref = decodeURIComponent((await m.locator('.cal-detail a:has-text("WhatsApp")').first().getAttribute('href')) ?? '')
+  check('The calendar WhatsApp reminder is addressed to the customer and names the amount', waHref.includes('wa.me/919876543210') && waHref.includes('Smoke Customer') && waHref.includes('10,000.00'), waHref.slice(0, 140))
+  check('Month cards show only this month\'s installment (10,000), not the whole loan', (await m.textContent('.stat-grid')).includes('10,000.00') && !(await m.textContent('.stat-grid')).includes('36,000.00'))
+  await m.click('button[aria-label="Next month"]')
+  await m.waitForFunction((prev) => document.querySelector('.cal-title')?.textContent !== prev, monthNow)
+  check('Next month changes the month and the address, and shows a Today shortcut', m.url().includes('month=') && (await m.locator('button:has-text("Today")').count()) === 1)
+  await m.click('button:has-text("Today")')
+  await m.waitForFunction((prev) => document.querySelector('.cal-title')?.textContent === prev, monthNow)
+  await m.locator('.cal-day:not(.is-today):not(.status-none)').first().click().catch(() => {})
+  await m.click('.cal-detail a:has-text("Collect")')
+  await m.waitForSelector('h1:has-text("LOAN-000001")')
+  check('Collect on the calendar opens the loan to record the payment', true)
+  await s2.goto(`${BASE}/collections/calendar`)
+  await s2.waitForSelector('.cal-detail')
+  check('Staff can use the calendar', (await s2.textContent('.cal-detail')).includes('Smoke Customer'))
+
   // 15. Every screen, every role: permissions are enforced in the UI, nothing crashes, and no page scrolls sideways on tablet or phone
-  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/collections', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/users', '/users/new', '/audit-logs', '/settings']
+  const ALL = ['/', '/customers', '/customers/new', '/loans', '/loans/new', '/collections', '/collections/calendar', '/expenses', '/expenses/new', '/cash-ledger', '/reports', '/reports/collection-summary', '/reports/payments', '/reports/dues', '/reports/loans', '/reports/outstanding', '/reports/customers', '/reports/expenses', '/users', '/users/new', '/audit-logs', '/settings']
   const STAFF_DENIED = new Set(['/customers/new', '/loans/new', '/cash-ledger', '/users', '/users/new', '/audit-logs', '/settings'])
   const roles = [['DB_Admin', a, () => true], ['Manager', m, (r) => r !== '/settings'], ['Staff', s2, (r) => !STAFF_DENIED.has(r)]]
   const problems = []
@@ -417,7 +441,7 @@ try {
       if (/Missing or insufficient permissions|Something went wrong|undefined|NaN/.test(body)) problems.push(`${roleName} ${route}: error/garbage text on page`)
     }
     const navLabels = await page.locator('nav[aria-label="Main"] .nav-label').allTextContents()
-    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Customers', 'Loans', 'Collections', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Settings']
+    const expectNav = roleName === 'Staff' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Expenses', 'Reports'] : roleName === 'Manager' ? ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log'] : ['Dashboard', 'Customers', 'Loans', 'Collections', 'Collection calendar', 'Expenses', 'Cash ledger', 'Reports', 'Users', 'Audit log', 'Settings']
     if (JSON.stringify(navLabels) !== JSON.stringify(expectNav)) problems.push(`${roleName} sidebar shows ${navLabels.join(', ')}`)
     if (roleName === 'DB_Admin') {
       for (const w of [820, 390]) {
@@ -452,6 +476,7 @@ try {
     await view(a, 'loan-detail', new URL(loanUrl).pathname, 'h1:has-text("LOAN-000001")')
     await view(a, 'loan-correct-schedule', `${new URL(loanUrl).pathname}/correct-schedule`, 'h1:has-text("Correct schedule")')
     await view(a, 'collections', '/collections', 'h1:has-text("Collections")')
+    await view(a, 'collection-calendar', '/collections/calendar', '.cal-detail')
     await view(a, 'receipt', new URL(receiptUrl).pathname, 'text=Payment Receipt')
     await view(a, 'expenses', '/expenses', 'h1:has-text("Expenses")')
     await view(a, 'expense-new', '/expenses/new', 'h1')
