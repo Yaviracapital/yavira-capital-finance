@@ -54,7 +54,7 @@ describe('buildAgeing', () => {
 
 describe('buildEfficiency', () => {
   const slots = monthSlots(TODAY, 3)
-  const inst = (loanId: string, due: string, amount: string, paid: string, transferred?: string) => ({ loan_id: loanId, due_date: due, installment_amount: amount, amount_paid: paid, consolidation_transfer_paid_amount: transferred }) as Pick<LoanInstallmentRow, 'loan_id' | 'due_date' | 'installment_amount' | 'amount_paid' | 'consolidation_transfer_paid_amount'>
+  const inst = (loanId: string, due: string, amount: string, paid: string, transferred?: string) => ({ loan_id: loanId, due_date: due, installment_amount: amount, amount_paid: paid, consolidation_transfer_paid_amount: transferred, status: Number(paid) >= Number(amount) ? 'paid' : 'unpaid' }) as Pick<LoanInstallmentRow, 'loan_id' | 'due_date' | 'installment_amount' | 'amount_paid' | 'consolidation_transfer_paid_amount' | 'status'>
   const r = buildEfficiency(slots, [inst('L1', '2027-01-10', '1000.00', '1000.00'), inst('L2', '2027-01-20', '1000.00', '500.00'), inst('L1', '2027-02-10', '800.00', '0.00'), inst('L1', '2027-03-05', '100.00', '100.00', '100.00'), inst('L3', '2027-03-06', '5000.00', '0.00'), inst('L1', '2027-03-25', '300.00', '300.00')], loans, TODAY)
   it('shows scheduled, collected and the rate per month, leaving out rolled loans and history rows', () => {
     expect(r.map((m) => [m.key, m.scheduled, m.collected, m.rate])).toEqual([['2027-01', '2000.00', '1500.00', '75.0'], ['2027-02', '800.00', '0.00', '0.0'], ['2027-03', '300.00', '300.00', '100.0']])

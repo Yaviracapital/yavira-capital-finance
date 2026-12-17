@@ -109,6 +109,14 @@ export async function reserveCounter(tx: Transaction, db: Firestore, name: strin
   return { value, commit: () => tx.set(ref, { value }) }
 }
 
+/** Reserves `count` consecutive numbers at once (bulk import): the codes issued are first .. first+count-1. Call `commit` after all reads. */
+export async function reserveCounterRange(tx: Transaction, db: Firestore, name: string, count: number): Promise<{ first: number; commit: () => void }> {
+  const ref = db.collection('counters').doc(name)
+  const snap = await tx.get(ref)
+  const first = ((snap.data()?.value as number | undefined) ?? 0) + 1
+  return { first, commit: () => tx.set(ref, { value: first + count - 1 }) }
+}
+
 /**
  * An audit id for an event that can legitimately happen more than once on the same record (an edit, a reset...): prefix + clock + random
  * suffix, so two events can never share an id. Events that must happen once use a deterministic id instead (see the callers).

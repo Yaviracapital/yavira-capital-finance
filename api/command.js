@@ -345,6 +345,12 @@ async function reserveCounter(tx, db, name) {
   const value = (snap.data()?.value ?? 0) + 1;
   return { value, commit: () => tx.set(ref, { value }) };
 }
+async function reserveCounterRange(tx, db, name, count) {
+  const ref = db.collection("counters").doc(name);
+  const snap = await tx.get(ref);
+  const first = (snap.data()?.value ?? 0) + 1;
+  return { first, commit: () => tx.set(ref, { value: first + count - 1 }) };
+}
 function auditId(ctx, prefix) {
   return `${prefix}_${ctx.now().getTime()}_${randomBytes(4).toString("hex")}`;
 }
@@ -1979,8 +1985,339 @@ async function exportCollectionPage(ctx, actor, rawInput) {
   return { collection: name, docs, next: snap.size === PAGE ? docs[docs.length - 1].id : null };
 }
 
-// src/server/ledger.ts
+// src/domain/importer.ts
 import Decimal6 from "decimal.js";
+function normalizeMobile(raw) {
+  const digits = raw.replace(/[\s()-]/g, "").replace(/^\+?91(?=\d{10}$)/, "").replace(/^0(?=\d{10}$)/, "");
+  return /^\d{10}$/.test(digits) ? digits : null;
+}
+function parseImportDate(raw) {
+  const s = raw.trim();
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s) ?? ((x) => x ? [x[0], x[3], x[2], x[1]] : null)(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s));
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const iso = `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const t = /* @__PURE__ */ new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === iso ? iso : null;
+}
+function parseImportMoney(raw) {
+  const s = raw.replace(/[₹\s,]/g, "").replace(/^rs\.?/i, "");
+  return /^\d+(\.\d{1,2})?$/.test(s) ? toMoney(s) : null;
+}
+var FREQUENCIES = { daily: "daily", day: "daily", weekly: "weekly", week: "weekly", fortnightly: "two_weeks", biweekly: "two_weeks", twoweeks: "two_weeks", every2weeks: "two_weeks", monthly: "monthly", month: "monthly", other: "other", custom: "other" };
+function parseFrequency(raw) {
+  if (!raw.trim()) return "monthly";
+  const f = FREQUENCIES[raw.toLowerCase().replace(/[^a-z0-9]/g, "")];
+  return f && BUSINESS.offeredFrequencies.includes(f) ? f : null;
+}
+var LIMITS = { name: 120, shortName: 60, address: 300, area: 100, district: 100, state: 100, occupation: 100, referenceName: 120, notes: 1e3 };
+function checkCustomerRow(values, existingByMobile, seen, skipExisting) {
+  const v = values;
+  if (!v.name) return { status: "error", message: "Name is missing." };
+  for (const [k, max] of Object.entries(LIMITS)) if ((v[k] ?? "").length > max) return { status: "error", message: `${k} is longer than ${max} characters.` };
+  const mobile = normalizeMobile(v.mobile ?? "");
+  if (!mobile) return { status: "error", message: `Mobile "${v.mobile ?? ""}" is not a 10-digit number.` };
+  const opt = (key, label) => {
+    if (!v[key]) return { value: null };
+    const n = normalizeMobile(v[key]);
+    return n ? { value: n } : { value: null, error: `${label} "${v[key]}" is not a 10-digit number.` };
+  };
+  const alt = opt("altMobile", "Alternate mobile");
+  const ref = opt("referenceMobile", "Reference mobile");
+  if (alt.error || ref.error) return { status: "error", message: alt.error ?? ref.error };
+  const customer = { name: v.name, mobile, shortName: v.shortName || null, altMobile: alt.value, address: v.address || null, area: v.area || null, district: v.district || null, state: v.state || null, occupation: v.occupation || null, referenceName: v.referenceName || null, referenceMobile: ref.value, notes: v.notes || null };
+  if (seen.has(mobile)) return { status: "error", message: `Mobile ${mobile} appears more than once in this file.` };
+  seen.add(mobile);
+  const existing = existingByMobile.get(mobile);
+  if (existing) return skipExisting ? { status: "exists", customer, existingCode: existing } : { status: "error", message: `Mobile ${mobile} already belongs to ${existing}.` };
+  return { status: "ok", customer };
+}
+function allocatePaid(amounts, paid) {
+  let left = new Decimal6(paid);
+  return amounts.map((a) => {
+    const take = Decimal6.min(left, new Decimal6(a));
+    left = left.minus(take);
+    return toMoney(take);
+  });
+}
+function planLoanRow(values, directory, today) {
+  const v = values;
+  const ref = (v.customer ?? "").trim();
+  if (!ref) return { ok: false, message: "Customer (code or mobile) is missing." };
+  let customer = directory.byCode.get(ref.toUpperCase());
+  if (!customer) {
+    const mobile = normalizeMobile(ref);
+    const matches = mobile ? directory.byMobile.get(mobile) ?? [] : [];
+    if (matches.length > 1) return { ok: false, message: `Mobile ${mobile} belongs to ${matches.length} customers (${matches.map((m) => m.customer_code).join(", ")}). Use the customer code instead.` };
+    customer = matches[0];
+  }
+  if (!customer) return { ok: false, message: `No customer found for "${ref}". Import the customer first, or check the code or mobile.` };
+  const loanAmount = parseImportMoney(v.loanAmount ?? "");
+  if (!loanAmount || new Decimal6(loanAmount).lessThanOrEqualTo(0)) return { ok: false, message: `Loan amount "${v.loanAmount ?? ""}" is not a valid amount.` };
+  const interestAmount = v.interestAmount ? parseImportMoney(v.interestAmount) : "0.00";
+  if (!interestAmount) return { ok: false, message: `Interest amount "${v.interestAmount}" is not a valid amount.` };
+  const count = Number(v.installments);
+  if (!Number.isInteger(count) || count < 1 || count > BUSINESS.limits.maxInstallments) return { ok: false, message: `Number of installments "${v.installments ?? ""}" must be a whole number from 1 to ${BUSINESS.limits.maxInstallments}.` };
+  const frequency = parseFrequency(v.frequency ?? "");
+  if (!frequency) return { ok: false, message: `Frequency "${v.frequency}" is not one of: daily, weekly, every 2 weeks, monthly, other.` };
+  let customDays = null;
+  if (frequency === "other") {
+    customDays = Number(v.customDays);
+    if (!Number.isInteger(customDays) || customDays < 1) return { ok: false, message: 'Frequency "other" needs "Every N days" (a whole number).' };
+  }
+  const firstDue = parseImportDate(v.firstDueDate ?? "");
+  if (!firstDue) return { ok: false, message: `First due date "${v.firstDueDate ?? ""}" is not a valid date (use DD/MM/YYYY).` };
+  const issueDate = parseImportDate(v.issueDate ?? "");
+  if (!issueDate) return { ok: false, message: `Loan issue date "${v.issueDate ?? ""}" is not a valid date (use DD/MM/YYYY).` };
+  if (issueDate > firstDue) return { ok: false, message: "The loan issue date is after the first due date." };
+  const paidSoFar = v.paidSoFar ? parseImportMoney(v.paidSoFar) : "0.00";
+  if (!paidSoFar) return { ok: false, message: `Paid so far "${v.paidSoFar}" is not a valid amount.` };
+  const contactNumber = v.contactNumber ? normalizeMobile(v.contactNumber) : null;
+  if (v.contactNumber && !contactNumber) return { ok: false, message: `Contact number "${v.contactNumber}" is not a 10-digit number.` };
+  let schedule;
+  try {
+    schedule = buildLoanSchedule({ loanAmount, interestAmount, numberOfInstallments: count, repaymentFrequency: frequency, customFrequencyDays: customDays ?? void 0, startDate: firstDue });
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "The schedule could not be built." };
+  }
+  if (new Decimal6(paidSoFar).greaterThan(schedule.totalRepayment)) return { ok: false, message: `Paid so far (${paidSoFar}) is more than the total repayment (${schedule.totalRepayment}).` };
+  const paid = allocatePaid(schedule.installmentAmounts, paidSoFar);
+  const remaining = schedule.installmentAmounts.map((a, i) => toMoney(new Decimal6(a).minus(paid[i])));
+  const outstanding = sumMoney(remaining);
+  const unpaid = schedule.dueDates.map((d, i) => ({ d, r: remaining[i] })).filter((x) => new Decimal6(x.r).greaterThan(0));
+  return {
+    ok: true,
+    plan: {
+      customerId: customer.id,
+      customerCode: customer.customer_code,
+      customerName: customer.name,
+      loanAmount,
+      interestAmount: schedule.interestAmount,
+      totalRepayment: schedule.totalRepayment,
+      frequency,
+      customFrequencyDays: customDays,
+      issueDate,
+      contactPerson: v.contactPerson || null,
+      contactNumber,
+      dueDates: schedule.dueDates,
+      amounts: schedule.installmentAmounts,
+      paid,
+      paidTotal: paidSoFar,
+      outstanding,
+      status: determineLoanStatus(outstanding, unpaid.some((x) => x.d < today)),
+      nextDue: unpaid.length ? unpaid[0].d : null
+    }
+  };
+}
+var writesForLoan = (plan) => plan.dueDates.length + 2;
+
+// src/server/importData.ts
+var MAX_WRITES = 450;
+var MAX_CUSTOMER_ROWS = 150;
+var MAX_LOAN_ROWS = 60;
+function parseRows(input, max) {
+  if (!Array.isArray(input.rows) || input.rows.length === 0) throw new CommandError("Provide at least one row.");
+  if (input.rows.length > max) throw new CommandError(`At most ${max} rows per call.`);
+  const seen = /* @__PURE__ */ new Set();
+  return input.rows.map((r) => {
+    const o = asObject(r);
+    const index = Number(o.index);
+    if (!Number.isInteger(index) || index < 0 || index > 1e5 || seen.has(index)) throw new CommandError("Every row needs a unique whole-number index.");
+    seen.add(index);
+    const raw = asObject(o.values);
+    const values = {};
+    for (const [k, v] of Object.entries(raw)) values[k] = typeof v === "string" ? v.slice(0, 1200) : "";
+    return { index, values };
+  });
+}
+var inChunks = (list, n = 30) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+async function importCustomers(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const reqId = requestId(input);
+  const rows = parseRows(input, MAX_CUSTOMER_ROWS);
+  const skipExisting = input.skipExisting !== false;
+  const mobiles = [...new Set(rows.map((r) => (r.values.mobile ?? "").replace(/\D/g, "").slice(-10)).filter((m) => m.length === 10))];
+  const existingByMobile = /* @__PURE__ */ new Map();
+  for (const chunk of inChunks(mobiles)) {
+    for (const d of (await ctx.db.collection("customers").where("mobile", "in", chunk).get()).docs) {
+      const c = d.data();
+      if (!c.deleted_at && !existingByMobile.has(c.mobile)) existingByMobile.set(c.mobile, c.customer_code);
+    }
+  }
+  return ctx.db.runTransaction(async (tx) => {
+    const refs = rows.map((r) => ctx.db.collection("customers").doc(`cust_imp_${reqId}_${r.index}`));
+    const snaps = await Promise.all(refs.map((ref) => tx.get(ref)));
+    const seen = /* @__PURE__ */ new Set();
+    const todo = [];
+    let skipped = 0;
+    let alreadyImported = 0;
+    const problems = [];
+    rows.forEach((r, i) => {
+      if (snaps[i].exists) {
+        alreadyImported++;
+        return;
+      }
+      const res = checkCustomerRow(r.values, existingByMobile, seen, skipExisting);
+      if (res.status === "error") problems.push(`Row ${r.index + 2}: ${res.message}`);
+      else if (res.status === "exists") skipped++;
+      else todo.push({ ref: refs[i], customer: res.customer });
+    });
+    if (problems.length) throw new CommandError(`${problems.length} row${problems.length === 1 ? "" : "s"} cannot be imported, nothing was saved. ${problems.slice(0, 3).join(" ")}`, 409);
+    if (todo.length === 0) return { created: 0, skipped, alreadyImported, codes: [] };
+    const counter = await reserveCounterRange(tx, ctx.db, "customer_code", todo.length);
+    const now = ctx.now().toISOString();
+    const codes = [];
+    todo.forEach(({ ref, customer }, i) => {
+      const code = formatCode(BUSINESS.codePrefixes.customer, counter.first + i);
+      codes.push(code);
+      const row = {
+        customer_code: code,
+        name: customer.name,
+        mobile: customer.mobile,
+        short_name: customer.shortName,
+        alt_mobile: customer.altMobile,
+        address: customer.address,
+        area: customer.area,
+        district: customer.district,
+        state: customer.state,
+        country: BUSINESS.locale.country,
+        occupation: customer.occupation,
+        reference_name: customer.referenceName,
+        reference_mobile: customer.referenceMobile,
+        notes: customer.notes,
+        active: true,
+        created_by: actor.uid,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+        deleted_by: null
+      };
+      tx.set(ref, row);
+    });
+    counter.commit();
+    writeAudit(tx, ctx, `aud_import_c_${reqId}_${rows[0].index}`, actor, "create", "imports", null, null, { kind: "customers", created: todo.length, codes });
+    return { created: todo.length, skipped, alreadyImported, codes };
+  });
+}
+async function importLoans(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const reqId = requestId(input);
+  const rows = parseRows(input, MAX_LOAN_ROWS);
+  const today = todayInBusinessZone(ctx.now());
+  const refs = [...new Set(rows.map((r) => (r.values.customer ?? "").trim()).filter(Boolean))];
+  const codes = refs.filter((x) => /^[A-Za-z]+-\d+$/.test(x)).map((x) => x.toUpperCase());
+  const mobiles = refs.map((x) => x.replace(/[\s()-]/g, "").replace(/^\+?91(?=\d{10}$)/, "").replace(/^0(?=\d{10}$)/, "")).filter((x) => /^\d{10}$/.test(x));
+  const byCode = /* @__PURE__ */ new Map();
+  const byMobile = /* @__PURE__ */ new Map();
+  const addCustomer = (d) => {
+    const c = d.data();
+    if (c.deleted_at || !c.active) return;
+    const light = { id: d.id, customer_code: c.customer_code, name: c.name };
+    byCode.set(c.customer_code, light);
+    if (!(byMobile.get(c.mobile) ?? []).some((x) => x.id === d.id)) byMobile.set(c.mobile, [...byMobile.get(c.mobile) ?? [], light]);
+  };
+  for (const chunk of inChunks(codes)) (await ctx.db.collection("customers").where("customer_code", "in", chunk).get()).docs.forEach(addCustomer);
+  for (const chunk of inChunks([...new Set(mobiles)])) (await ctx.db.collection("customers").where("mobile", "in", chunk).get()).docs.forEach(addCustomer);
+  const directory = { byCode, byMobile };
+  const plans = rows.map((r) => ({ r, res: planLoanRow(r.values, directory, today) }));
+  const problems = plans.filter((p) => !p.res.ok).map((p) => `Row ${p.r.index + 2}: ${p.res.message}`);
+  if (problems.length) throw new CommandError(`${problems.length} row${problems.length === 1 ? "" : "s"} cannot be imported, nothing was saved. ${problems.slice(0, 3).join(" ")}`, 409);
+  return ctx.db.runTransaction(async (tx) => {
+    const loanRefs = rows.map((r) => ctx.db.collection("loans").doc(`loan_imp_${reqId}_${r.index}`));
+    const existing = await Promise.all(loanRefs.map((ref) => tx.get(ref)));
+    const fresh = plans.map((p, i) => ({ p, ref: loanRefs[i], exists: existing[i].exists })).filter((x) => !x.exists);
+    const alreadyImported = rows.length - fresh.length;
+    if (fresh.length === 0) return { created: 0, alreadyImported, codes: [] };
+    const writes = fresh.reduce((a, x) => a + writesForLoan(x.p.res.plan), 0) + 4;
+    if (writes > MAX_WRITES) throw new CommandError(`These loans need ${writes} database writes at once (limit ${MAX_WRITES}). Send fewer loans per call.`, 400);
+    const { pool, commit: commitPool } = await loadOrPlanPool(tx, ctx, actor, null);
+    const counter = await reserveCounterRange(tx, ctx.db, "loan_code", fresh.length);
+    const now = ctx.now().toISOString();
+    commitPool();
+    counter.commit();
+    const made = [];
+    fresh.forEach(({ p, ref }, k) => {
+      const plan = p.res.plan;
+      const loanId = ref.id;
+      const code = formatCode(BUSINESS.codePrefixes.loan, counter.first + k);
+      made.push(code);
+      const loan = {
+        loan_code: code,
+        customer_id: plan.customerId,
+        loan_amount: plan.loanAmount,
+        interest_amount: plan.interestAmount,
+        total_repayment: plan.totalRepayment,
+        number_of_installments: plan.dueDates.length,
+        repayment_frequency: plan.frequency,
+        custom_frequency_days: plan.customFrequencyDays,
+        monthly_payment_dates: null,
+        start_date: plan.dueDates[0],
+        end_date: plan.dueDates[plan.dueDates.length - 1],
+        loan_issue_date: plan.issueDate,
+        status: plan.status,
+        contact_person: plan.contactPerson,
+        contact_number: plan.contactNumber,
+        capital_pool_id: pool.id,
+        schedule_version: 1,
+        imported_opening: true,
+        created_by: actor.uid,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+        deleted_by: null
+      };
+      tx.set(ref, loan);
+      const splits = splitInstallmentPrincipalInterest(plan.amounts, plan.interestAmount);
+      const insts = plan.dueDates.map((due, i) => {
+        const paid = plan.paid[i];
+        const left = (Number(plan.amounts[i]) * 100 - Number(paid) * 100) / 100;
+        const status = Number(paid) === 0 ? "unpaid" : left === 0 ? "paid" : "partial";
+        return {
+          id: `${loanId}_i${i + 1}`,
+          loan_id: loanId,
+          installment_number: i + 1,
+          due_date: due,
+          installment_amount: plan.amounts[i],
+          amount_paid: paid,
+          remaining_amount: left.toFixed(2),
+          status,
+          payment_date: null,
+          remarks: Number(paid) > 0 ? "Paid before this system (opening position)" : null,
+          penalty_amount: "0.00",
+          principal_component: splits[i].principalComponent,
+          interest_component: splits[i].interestComponent,
+          ...Number(paid) > 0 ? { consolidation_transfer_paid_amount: paid } : {},
+          created_at: now,
+          updated_at: now
+        };
+      });
+      for (const inst of insts) {
+        const doc = { ...inst };
+        delete doc.id;
+        tx.set(ctx.db.collection("loan_installments").doc(inst.id), doc);
+      }
+      const revision = {
+        loan_id: loanId,
+        version: 1,
+        action: "activated",
+        reason: "Imported opening position",
+        before: null,
+        after: insts.map((i) => ({ installment_number: i.installment_number, due_date: i.due_date, installment_amount: i.installment_amount, principal_component: i.principal_component, interest_component: i.interest_component, amount_paid: i.amount_paid })),
+        draft_id: "",
+        actor_id: actor.uid,
+        created_at: now
+      };
+      tx.set(ctx.db.collection("schedule_revisions").doc(`${loanId}_v1`), revision);
+    });
+    writeAudit(tx, ctx, `aud_import_l_${reqId}_${rows[0].index}`, actor, "create", "imports", null, null, { kind: "loans", created: fresh.length, codes: made });
+    return { created: fresh.length, alreadyImported, codes: made };
+  });
+}
+
+// src/server/ledger.ts
+import Decimal7 from "decimal.js";
 var MANUAL_KINDS = {
   owner_capital: "additional_capital",
   other_income: "other_income",
@@ -2012,7 +2349,7 @@ async function recordManualLedgerEntry(ctx, actor, rawInput) {
     const guard = kind === "owner_drawing" ? await reserveCounter(tx, ctx.db, "drawing_guard") : null;
     if (kind === "owner_drawing" && !BUSINESS.drawingsMayBreachReserve) {
       const rows = (await tx.get(ctx.db.collection("capital_transactions").where("capital_pool_id", "==", pool.id))).docs.map((d) => ({ id: d.id, ...d.data() }));
-      const cashAfter = new Decimal6(computeBusinessCash(rows, pool.id)).minus(amount);
+      const cashAfter = new Decimal7(computeBusinessCash(rows, pool.id)).minus(amount);
       if (cashAfter.lessThan(pool.minimum_reserve)) {
         throw new CommandError(`This drawing would take Business Cash to ${cashAfter.toFixed(2)}, below the minimum reserve of ${pool.minimum_reserve}. Nothing was saved.`, 409);
       }
@@ -2108,7 +2445,9 @@ var COMMANDS = {
   reverseConsolidation,
   reportClientError,
   listClientErrors,
-  exportCollectionPage
+  exportCollectionPage,
+  importCustomers,
+  importLoans
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;

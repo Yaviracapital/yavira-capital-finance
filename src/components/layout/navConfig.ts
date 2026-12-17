@@ -37,6 +37,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/users', label: 'Users', icon: 'userCog', module: 'users' },
       { to: '/audit-logs', label: 'Audit log', icon: 'history', module: 'auditLogs' },
+      { to: '/import', label: 'Import data', icon: 'upload', module: 'settings' },
       { to: '/settings', label: 'Settings', icon: 'settings', module: 'settings' },
     ],
   },

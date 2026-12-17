@@ -166,3 +166,9 @@
   .statement-head .statement-business, .statement-head .statement-business strong, .statement-title h1, .statement-title span { color: #000; }
   .statement-head img { filter: none; }
 }
+
+/* ---------- Import ---------- */
+ol.steps { margin: 0 0 1rem; padding-left: 1.2rem; color: var(--text-2); font-size: 0.9rem; }
+ol.steps li { margin-bottom: 0.3rem; }
+.check-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.8rem; font-weight: 600; }
+.alert a { text-decoration: underline; }
