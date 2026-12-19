@@ -7,6 +7,7 @@ import { BUSINESS } from '../../config/business'
 import { ErrorNote, Field, Loading, PageHeader } from '../../components/ui'
 import { BackupCard } from './BackupCard'
 import { ErrorsCard } from './ErrorsCard'
+import { RenumberCard } from './RenumberCard'
 import { APP_ENV, isTestSystem } from '../../config/env'
 import type { BusinessProfileRow } from '../../types/database.types'
 
@@ -21,6 +22,7 @@ export function SettingsPage() {
       <ProfileForm profile={data.profile} />
       <BackupCard />
       <ErrorsCard />
+      <RenumberCard />
       <section className="card" aria-label="System information">
         <h2>System</h2>
         <dl className="kv">

@@ -16,6 +16,7 @@ import { exportCollectionPage } from './backup'
 import { importCustomers, importLoans } from './importData'
 import { listNotificationHistory, myNotificationState, registerDevice, removeDevice, runReminderCheckNow, sendTestNotification, setMyReminderPreference, updateReminderSettings } from './notifications'
 import { markTaskHandled, reopenTask } from './reminders'
+import { previewRenumberCodes, renumberCodes } from './renumber'
 import { calendarOverview, disconnectGoogleCalendar, myCalendarState, setCalendarPreferences, startGoogleConnect, syncMyCalendarNow, updateCalendarSettings } from './calendarConnect'
 import { recordManualLedgerEntry, reverseManualLedgerEntry, setMinimumReserve } from './ledger'
 
@@ -70,6 +71,8 @@ export const COMMANDS: Record<string, Handler> = {
   syncMyCalendarNow,
   updateCalendarSettings,
   calendarOverview,
+  previewRenumberCodes,
+  renumberCodes,
 }
 
 export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown): Promise<unknown> {

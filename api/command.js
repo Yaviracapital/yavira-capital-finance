@@ -2841,6 +2841,75 @@ async function runReminderCheckNow(ctx, actor) {
   return { ...summary, window: slot ? slot.key : `${settings.startTime}-${settings.endTime}` };
 }
 
+// src/server/renumber.ts
+import { createHash as createHash3 } from "node:crypto";
+var SERIES = [
+  { kind: "customer", collection: "customers", field: "customer_code", counter: "customer_code", prefix: BUSINESS.codePrefixes.customer },
+  { kind: "loan", collection: "loans", field: "loan_code", counter: "loan_code", prefix: BUSINESS.codePrefixes.loan },
+  { kind: "receipt", collection: "collections", field: "receipt_number", counter: "receipt_number", prefix: BUSINESS.codePrefixes.receipt }
+];
+var BATCH = 400;
+var deletedCode = (prefix, n) => `${prefix}-D${String(n).padStart(6, "0")}`;
+async function buildPlan(db) {
+  const changes = [];
+  const updates = [];
+  const counters = [];
+  const totals = {};
+  const finger = [];
+  const customerNames = new Map((await db.collection("customers").get()).docs.map((d) => [d.id, String(d.data().name ?? "")]));
+  const loanCustomer = /* @__PURE__ */ new Map();
+  const receiptsByCollection = new Map((await db.collection("receipts").get()).docs.map((d) => [String(d.data().collection_id ?? ""), d.ref]));
+  for (const s of SERIES) {
+    const docs = (await db.collection(s.collection).get()).docs.sort((a, b) => String(a.data().created_at ?? "").localeCompare(String(b.data().created_at ?? "")) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (s.kind === "loan") docs.forEach((d) => loanCustomer.set(d.id, customerNames.get(String(d.data().customer_id)) ?? ""));
+    let live = 0;
+    let gone = 0;
+    let changed = 0;
+    for (const d of docs) {
+      const isDeleted = !!d.data().deleted_at;
+      const to = isDeleted ? deletedCode(s.prefix, ++gone) : formatCode(s.prefix, ++live);
+      const from = String(d.data()[s.field] ?? "");
+      finger.push(`${s.kind}|${d.id}|${from}`);
+      if (from === to) continue;
+      changed++;
+      const label = s.kind === "customer" ? String(d.data().name ?? "") : s.kind === "loan" ? customerNames.get(String(d.data().customer_id)) ?? "" : loanCustomer.get(String(d.data().loan_id)) ?? "";
+      changes.push({ kind: s.kind, id: d.id, label, from, to, deleted: isDeleted });
+      updates.push({ ref: d.ref, data: { [s.field]: to } });
+      if (s.kind === "receipt") {
+        const r = receiptsByCollection.get(d.id);
+        if (r) updates.push({ ref: r, data: { receipt_number: to } });
+      }
+    }
+    const cur = (await db.collection("counters").doc(s.counter).get()).data()?.value ?? 0;
+    counters.push({ name: s.counter, current: cur, next: live });
+    totals[s.kind] = { live, deleted: gone, changed };
+  }
+  return { changes, updates, counters, totals, fingerprint: createHash3("sha1").update(finger.join("\n")).digest("hex").slice(0, 20) };
+}
+async function previewRenumberCodes(ctx, actor) {
+  requireRole(actor, ["DB_Admin"]);
+  const plan = await buildPlan(ctx.db);
+  const shown = plan.changes.slice(0, 300);
+  return { changes: shown, changeCount: plan.changes.length, shown: shown.length, totals: plan.totals, counters: plan.counters, fingerprint: plan.fingerprint, nothingToDo: plan.changes.length === 0 && plan.counters.every((c) => c.current === c.next) };
+}
+async function renumberCodes(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  if (input.confirm !== "RENUMBER") throw new CommandError("Type RENUMBER to confirm.");
+  const plan = await buildPlan(ctx.db);
+  if (typeof input.fingerprint !== "string" || input.fingerprint !== plan.fingerprint) throw new CommandError("The data changed since you previewed it (someone added or deleted a record). Preview again, check the list, and then apply.", 409);
+  for (let i = 0; i < plan.updates.length; i += BATCH) {
+    const b = ctx.db.batch();
+    plan.updates.slice(i, i + BATCH).forEach((u) => b.update(u.ref, u.data));
+    await b.commit();
+  }
+  for (const c of plan.counters) await ctx.db.collection("counters").doc(c.name).set({ value: c.next });
+  await ctx.db.runTransaction(async (tx) => {
+    writeAudit(tx, ctx, auditId(ctx, "aud_renumber"), actor, "settings_change", "settings", "renumber", { counters: Object.fromEntries(plan.counters.map((c) => [c.name, c.current])) }, { counters: Object.fromEntries(plan.counters.map((c) => [c.name, c.next])), changed: plan.changes.length, totals: plan.totals });
+  });
+  return { changed: plan.changes.length, totals: plan.totals, counters: plan.counters };
+}
+
 // src/domain/calendarEvents.ts
 var DEFAULT_CALENDAR_SETTINGS = { enabled: true, lookaheadDays: 7, completedPolicy: "mark", eventTime: "09:00", eventMinutes: 30 };
 var MAX_LOOKAHEAD_DAYS = 60;
@@ -2909,7 +2978,7 @@ function buildEventBody(input) {
 }
 
 // src/server/calendarCrypto.ts
-import { createCipheriv, createDecipheriv, createHash as createHash3, createHmac, hkdfSync, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash as createHash4, createHmac, hkdfSync, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
 function deriveKeys(masterBase64) {
   const master = Buffer.from(masterBase64, "base64");
   if (master.length < 32) throw new Error("CALENDAR_SECRET must be at least 32 random bytes (base64).");
@@ -2935,7 +3004,7 @@ function decryptToken(keys, userId, stored) {
 var signState = (keys, nonce) => `${nonce}.${createHmac("sha256", keys.sign).update(nonce).digest("base64url")}`;
 var newNonce = () => randomBytes2(24).toString("base64url");
 var newVerifier = () => randomBytes2(48).toString("base64url");
-var challengeFor = (verifier) => createHash3("sha256").update(verifier).digest("base64url");
+var challengeFor = (verifier) => createHash4("sha256").update(verifier).digest("base64url");
 
 // src/server/google.ts
 var GOOGLE_ENDPOINTS = {
@@ -3039,10 +3108,10 @@ function createGoogleClient(config, doFetch = fetch) {
 }
 
 // src/server/calendarIds.ts
-import { createHash as createHash4 } from "node:crypto";
-var eventIdFor = (taskId, userId, generation = 0) => createHash4("sha1").update(`yavira-collection|${taskId}|${userId}${generation > 0 ? `|${generation}` : ""}`).digest("hex");
+import { createHash as createHash5 } from "node:crypto";
+var eventIdFor = (taskId, userId, generation = 0) => createHash5("sha1").update(`yavira-collection|${taskId}|${userId}${generation > 0 ? `|${generation}` : ""}`).digest("hex");
 var mappingIdFor = (taskId, userId) => `${taskId}__${userId}`;
-var eventHash = (body) => createHash4("sha1").update(JSON.stringify({ ...body, extendedProperties: void 0 })).digest("hex").slice(0, 24);
+var eventHash = (body) => createHash5("sha1").update(JSON.stringify({ ...body, extendedProperties: void 0 })).digest("hex").slice(0, 24);
 
 // src/server/calendarSync.ts
 var CALENDAR_SETTINGS_DOC = "calendar";
@@ -3564,7 +3633,9 @@ var COMMANDS = {
   myCalendarState,
   syncMyCalendarNow,
   updateCalendarSettings,
-  calendarOverview
+  calendarOverview,
+  previewRenumberCodes,
+  renumberCodes
 };
 async function runCommand(ctx, uid, name, input) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;

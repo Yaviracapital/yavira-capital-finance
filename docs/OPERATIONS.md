@@ -95,3 +95,12 @@ node scripts/resetBusinessData.mjs --project yavira-capital
 ```
 
 That is a **dry run**: it lists every collection and its record count and changes nothing. Add `--execute` (it asks you to type the project id and then `DELETE`) to do it; add `--keep-settings` to keep the business details and the reminder/calendar settings. **Before** running it, everyone who connected Google Calendar should press *Disconnect* (tick "remove events") on the Google Calendar page; afterwards everyone turns phone notifications on again. This cannot be undone: download a full backup first (Settings) unless everything in the system is test data.
+
+## 13. Renumber codes (one-time cleanup)
+
+*Settings → Renumber codes* (Administrator only), modelled on the IM Enterprises tool: gives every customer, loan and receipt a clean code in the order it was created (CUST-000001…, LOAN-000001…, RCPT-000001…) and sets the counters right after the last one, so test data leaves no gaps. Preview first (it lists every code that would change), then confirm by typing `RENUMBER`.
+
+- Deleted records move to their own series (`CUST-D000001`, `LOAN-D000001`, `RCPT-D000001`) so the next real code is simply the last live code + 1. (IM left deleted records with their old numbers and put the counter above them, which kept a gap at the end.)
+- Receipt numbers belong to the payment; each receipt follows its payment.
+- Record ids never change, so every link between records stays intact. Google Calendar events show the new codes after the next sync.
+- **Not reversible.** Codes already shared with customers or written on paper will change. Use it once, before real use begins, and while nobody is entering data. If it is interrupted, preview again and apply again: it always ends in the same numbering.

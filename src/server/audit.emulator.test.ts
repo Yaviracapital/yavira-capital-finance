@@ -83,12 +83,13 @@ describe('every state-changing command writes an audit entry', () => {
     await run('markTaskHandled', 'reminder_tasks', { installmentId: dueInst, reason: 'settled outside the system' })
     await run('reopenTask', 'reminder_tasks', { installmentId: dueInst, reason: 'it was not settled' })
     await run('runReminderCheckNow', 'notifications', {})
+    await run('renumberCodes', 'settings', { confirm: 'RENUMBER', fingerprint: (await runCommand(ctx(), admin, 'previewRenumberCodes', {}) as { fingerprint: string }).fingerprint })
     await run('updateCalendarSettings', 'settings', { enabled: true, lookaheadDays: 14, completedPolicy: 'delete', eventTime: '09:30', eventMinutes: 30 })
     // Guard: a new command added to the router MUST be added above, or this fails.
     // Read-only / telemetry commands change no business record, so they are the only ones allowed to leave no audit entry (backups audit once, when they begin).
     const NO_AUDIT = ['reportClientError', 'listClientErrors', 'listNotificationHistory', 'myNotificationState', // read-only
       'registerDevice', 'removeDevice', 'setMyReminderPreference', 'sendTestNotification',
-      'calendarOverview', 'myCalendarState', // read-only
+      'calendarOverview', 'myCalendarState', 'previewRenumberCodes', // read-only
       'startGoogleConnect', 'disconnectGoogleCalendar', 'setCalendarPreferences', 'syncMyCalendarNow'] // a person's own Google link: recorded in calendar_sync_log, never holds customer data in the audit trail // personal device/preference housekeeping, recorded on the device / notification_log records themselves
     await run('exportCollectionPage', 'backup', { collection: 'profiles', begin: true })
     expect([...Object.keys(covered), ...NO_AUDIT].sort()).toEqual(Object.keys(COMMANDS).sort())
