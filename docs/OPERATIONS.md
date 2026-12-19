@@ -73,3 +73,14 @@ See [REMINDERS.md](REMINDERS.md): hourly push reminders for pending collections,
 ## 10. Google Calendar sync
 
 See [CALENDAR.md](CALENDAR.md): each person's own Google Calendar kept in step with the collection tasks, the one-time Google/Vercel/Firebase setup and the on-account check.
+
+## 11. Removing dummy test data (before go-live)
+
+Test customers added for checking (named "TEST ... (delete me)") can be removed completely, including their loans, installments, payments, receipts and reminder records, and the code counters put back so the next real customer, loan and receipt get the next free number (a counter never goes below the highest real code). In Google Cloud Shell, signed in as the project owner:
+
+```bash
+git pull && npm ci
+node scripts/purgeTestRecords.mjs --project yavira-capital --customers CUST-000002,CUST-000003
+```
+
+That is a **dry run**: it lists exactly what would be deleted and what the counters become, and changes nothing. Add `--execute` (it then asks you to type the project id) to do it. Only customers whose name contains TEST can be named. Afterwards press **Sync now** on the Google Calendar page so the matching Google Calendar events are removed.
