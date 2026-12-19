@@ -866,6 +866,35 @@ try {
     await a.click('.bottom-nav button:has-text("Menu")'); await a.waitForTimeout(350); await a.screenshot({ path: `${SHOTS}/mobile-drawer.png` })
     await a.setViewportSize(VIEWPORTS.desktop)
   }
+
+  // 26. Renumber codes (DB_Admin): preview, typed confirmation, applied, then clean
+  await a.goto(`${BASE}/settings`)
+  await a.waitForSelector('section[aria-label="Renumber codes"]')
+  check('Only the Administrator has the Renumber codes tool (it lives on the Settings page)', (await m.locator('nav a:has-text("Settings")').count()) === 0)
+  await a.click('button:has-text("Preview the changes")')
+  await a.waitForSelector('table[aria-label="Renumber summary"]')
+  const sum = await a.textContent('table[aria-label="Renumber summary"]')
+  check('The preview summarises customers, loans and receipts: live and deleted records, what will change and the counters before and after', ['Customers', 'Loans', 'Receipts', 'Live records', 'Deleted records', 'Counter now'].every((t) => sum.includes(t)))
+  const needsChange = (await a.locator('table[aria-label="Codes that will change"] tbody tr').count()) > 0
+  if (needsChange) {
+    await shoot(a, 'renumber-preview', ['desktop'])
+    await a.click('button:has-text("Renumber codes…")')
+    await a.waitForSelector('.modal')
+    await a.fill('#dlg-input', 'renumber')
+    await a.click('.modal button:has-text("Renumber codes")')
+    await a.waitForSelector('text=The word did not match')
+    check('A wrong confirmation word changes nothing', true)
+    await a.click('button:has-text("Renumber codes…")')
+    await a.waitForSelector('.modal')
+    await a.fill('#dlg-input', 'RENUMBER')
+    await a.click('.modal button:has-text("Renumber codes")')
+    await a.waitForSelector('text=/Done: \\d+ codes? changed/')
+    check('With the typed word the codes are renumbered and the result is reported', true)
+  }
+  await a.click('button:has-text("Preview the changes")')
+  await a.waitForSelector('text=already numbered cleanly')
+  const liveCodes = (await db.collection('customers').get()).docs.map((d) => d.data()).filter((c) => !c.deleted_at).sort((x, y) => x.created_at.localeCompare(y.created_at)).map((c) => c.customer_code)
+  check('Afterwards a second preview finds nothing to do and live customer codes run 1..N in order', liveCodes.every((c, i) => c === `CUST-${String(i + 1).padStart(6, '0')}`), liveCodes.join(','))
 } catch (e) {
   check('smoke run completed without an unexpected error', false, e instanceof Error ? e.message.split('\n')[0] : String(e))
 } finally {

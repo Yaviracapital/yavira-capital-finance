@@ -76,7 +76,10 @@ export function describeAudit(e: Pick<AuditLogRow, 'action' | 'module' | 'record
     case 'backup':
       return { title: 'Downloaded a full data backup', link: '/settings' }
     case 'settings':
-      return id === 'reminders' ? { title: 'Changed the collection reminder settings', link: '/notifications' } : { title: 'Changed the business details printed on receipts', link: '/settings' }
+      return id === 'reminders' ? { title: 'Changed the collection reminder settings', link: '/notifications' }
+        : id === 'calendar' ? { title: 'Changed the Google Calendar settings', link: '/calendar-sync' }
+        : id === 'renumber' ? { title: `Renumbered customer, loan and receipt codes (${n?.changed ?? 0} changed)`, link: '/settings' }
+        : { title: 'Changed the business details printed on receipts', link: '/settings' }
     case 'profiles': {
       const who = pick(n ?? o, 'full_name') ? `${pick(n ?? o, 'full_name')} (${pick(n ?? o, 'username') ?? ''})` : 'a user'
       if (n && n.password_reset === true) return { title: 'Reset a user\'s password', link: id ? `/users/${id}` : null }
