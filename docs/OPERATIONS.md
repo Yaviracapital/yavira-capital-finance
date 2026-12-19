@@ -84,3 +84,14 @@ node scripts/purgeTestRecords.mjs --project yavira-capital --customers CUST-0000
 ```
 
 That is a **dry run**: it lists exactly what would be deleted and what the counters become, and changes nothing. Add `--execute` (it then asks you to type the project id) to do it. Only customers whose name contains TEST can be named. Afterwards press **Sync now** on the Google Calendar page so the matching Google Calendar events are removed.
+
+## 12. Starting empty again (keeps the user accounts)
+
+To delete **all** business data (customers, loans, payments, receipts, expenses, cash ledger, audit log, reminder and calendar records, settings) and restart every code at 1, keeping the user accounts so everyone can still sign in. In Google Cloud Shell, signed in as the project owner:
+
+```bash
+git pull && npm ci
+node scripts/resetBusinessData.mjs --project yavira-capital
+```
+
+That is a **dry run**: it lists every collection and its record count and changes nothing. Add `--execute` (it asks you to type the project id and then `DELETE`) to do it; add `--keep-settings` to keep the business details and the reminder/calendar settings. **Before** running it, everyone who connected Google Calendar should press *Disconnect* (tick "remove events") on the Google Calendar page; afterwards everyone turns phone notifications on again. This cannot be undone: download a full backup first (Settings) unless everything in the system is test data.
