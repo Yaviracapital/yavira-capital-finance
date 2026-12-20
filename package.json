@@ -23,6 +23,7 @@
     "decimal.js": "^10.4.3",
     "firebase": "^12.18.0",
     "firebase-admin": "^13.10.0",
+    "pdfjs-dist": "^4.10.38",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.2"
@@ -35,6 +36,7 @@
     "esbuild": "^0.21.5",
     "firebase-functions": "^7.4.1",
     "firebase-tools": "^15.28.1",
+    "pdf-lib": "^1.17.1",
     "typescript": "^5.5.4",
     "vite": "^5.4.2",
     "vitest": "^2.0.5"

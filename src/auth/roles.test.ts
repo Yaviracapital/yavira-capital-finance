@@ -3,7 +3,7 @@ import { can, type Module } from './roles'
 import { BUSINESS } from '../config/business'
 import type { UserRole } from '../types/database.types'
 
-const MODULES: Module[] = ['customers', 'loans', 'installments', 'collections', 'receipts', 'expenses', 'reports', 'users', 'settings', 'auditLogs', 'capitalPools', 'capitalLedger', 'creditCheck']
+const MODULES: Module[] = ['customers', 'loans', 'installments', 'collections', 'receipts', 'expenses', 'reports', 'users', 'settings', 'auditLogs', 'capitalPools', 'capitalLedger', 'creditCheck', 'forensics']
 
 describe('role matrix (decisions E-1, E-2)', () => {
   it('has exactly the three decided roles', () => {
@@ -38,10 +38,12 @@ describe('role matrix (decisions E-1, E-2)', () => {
     expect(can('Manager', 'users', 'create')).toBe(true)
   })
 
-  it('only DB_Admin sees the credit-check analyser', () => {
-    expect(can('DB_Admin', 'creditCheck', 'view')).toBe(true)
-    expect(can('Manager', 'creditCheck', 'view')).toBe(false)
-    expect(can('Staff', 'creditCheck', 'view')).toBe(false)
+  it('only DB_Admin sees the credit-check analyser and the document checks', () => {
+    for (const m of ['creditCheck', 'forensics'] as Module[]) {
+      expect(can('DB_Admin', m, 'view')).toBe(true)
+      expect(can('Manager', m, 'view')).toBe(false)
+      expect(can('Staff', m, 'view')).toBe(false)
+    }
   })
 
   it('fails closed for a missing, legacy or unknown role (including the removed Partner role)', () => {
