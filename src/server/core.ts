@@ -34,6 +34,18 @@ export interface Actor {
   uid: string
   role: UserRole
   fullName: string
+  /** Set when a DB_Admin is testing the app as a lower role ("View as"): their real role. */
+  realRole?: UserRole
+}
+
+/** Roles a DB_Admin may switch to for testing. Only ever LOWER access: never to DB_Admin, never for anyone else. */
+export const ACT_AS_ROLES: readonly UserRole[] = ['Manager', 'Staff']
+
+/** "View as": a DB_Admin acting as Manager/Staff runs every command with that role. Anyone else's request is unchanged. */
+export function applyActAs(actor: Actor, actAs: unknown): Actor {
+  if (actAs == null || actAs === '' || actAs === actor.role) return actor
+  if (actor.role !== 'DB_Admin' || !ACT_AS_ROLES.includes(actAs as UserRole)) throw new CommandError('Not authorized: you cannot switch to that role.', 403)
+  return { ...actor, role: actAs as UserRole, realRole: actor.role }
 }
 
 export async function resolveActor(ctx: ServerContext, uid: string): Promise<Actor> {
@@ -151,5 +163,7 @@ export function writeAudit(
     old_data: oldData === null || oldData === undefined ? null : JSON.parse(JSON.stringify(oldData)),
     new_data: newData === null || newData === undefined ? null : JSON.parse(JSON.stringify(newData)),
     created_at: ctx.now().toISOString(),
+    // A DB_Admin testing as a lower role: the audit keeps who really did it and which role they were testing.
+    ...(actor.realRole ? { acting_as: actor.role } : {}),
   })
 }

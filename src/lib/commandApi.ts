@@ -10,6 +10,10 @@ export class CommandFailure extends Error {
   }
 }
 
+/** "View as": the lower role a DB_Admin is testing as (set by AuthProvider). The server refuses it for anyone else. */
+let actAsRole: string | null = null
+export function setCommandActAs(role: string | null): void { actAsRole = role }
+
 /** One id per form submission attempt. Keep it until the command succeeds so a retry can never save twice. */
 export const newRequestId = (): string => crypto.randomUUID()
 
@@ -18,7 +22,7 @@ async function send(name: string, input: Record<string, unknown>, forceRefresh: 
   if (!user) throw new CommandFailure('You are signed out. Please sign in again.', 401)
   return fetch('/api/command', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${await user.getIdToken(forceRefresh)}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${await user.getIdToken(forceRefresh)}`, ...(actAsRole ? { 'x-act-as-role': actAsRole } : {}) },
     body: JSON.stringify({ name, input }),
   })
 }

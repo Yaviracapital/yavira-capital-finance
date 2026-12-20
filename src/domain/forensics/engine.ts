@@ -350,6 +350,10 @@ export interface DocumentReport {
   statementSummary?: string
   /** Why something could not be read (the file checks may still have run). */
   note?: string
+  /** The statement's entries, when it was read (used by the credit assessment's statement analysis; never stored). */
+  transactions?: Tx[]
+  /** Page count of a PDF. */
+  pages?: number
 }
 
 /** Money moved between the borrower's own accounts. Runs once the borrower's name is known; mutates the reports like the Credit Desk. */

@@ -25,6 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/receipts', label: 'Receipts', icon: 'receipt', module: 'receipts' },
       { to: '/credit-check', label: 'Credit check', icon: 'shield', module: 'creditCheck' },
       { to: '/document-checks', label: 'Document checks', icon: 'fileText', module: 'forensics' },
+      { to: '/credit-assessments', label: 'Credit assessments', icon: 'barChart', module: 'creditAssessment' },
     ],
   },
   {

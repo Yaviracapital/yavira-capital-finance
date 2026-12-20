@@ -10,6 +10,7 @@ import { CommandError } from './core'
 export const BACKUP_COLLECTIONS = [
   'profiles', 'customers', 'loans', 'loan_installments', 'schedule_revisions', 'loan_consolidations', 'collections', 'receipts',
   'expense_categories', 'expenses', 'capital_pools', 'capital_transactions', 'audit_logs', 'settings', 'counters', 'client_errors', 'reminder_tasks', 'notification_prefs',
+  'credit_assessments',
 ] as const
 const PAGE = 400
 

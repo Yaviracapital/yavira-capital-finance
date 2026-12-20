@@ -73,7 +73,7 @@ export async function checkDocument(file: UploadedFile, opts: ReadOptions): Prom
       const kind = opts.kind ?? 'bank_statement'
       const { tx, badDates } = statementFromRows(parseCsv(new TextDecoder('utf-8').decode(file.bytes)))
       const { findings, stats } = forensicTx(tx, badDates, opts.today)
-      return report(kind, findings, { stats, statementSummary: statementSummary(tx.length, tx[0].date, tx[tx.length - 1].date) })
+      return report(kind, findings, { stats, transactions: tx, statementSummary: statementSummary(tx.length, tx[0].date, tx[tx.length - 1].date) })
     }
     if (/\.(xlsx|xls|xlsm)$/.test(low)) return notChecked(opts.kind ?? 'bank_statement', 'Excel files are not read here yet. Open the statement in Excel and save it as CSV, or upload the bank\'s PDF.')
     if (!low.endsWith('.pdf')) return notChecked(opts.kind ?? 'other', 'This file type cannot be checked. Use the PDF or CSV the bank or portal gave.')
@@ -83,7 +83,7 @@ export async function checkDocument(file: UploadedFile, opts: ReadOptions): Prom
     let kind = opts.kind ?? classify(file.name, pdf.text)
     if (!opts.kind && !hasText && /statement|stmt|passbook/.test(low)) kind = 'bank_statement'
     const findings = forensicPdf(pdf.info, file.bytes, pdf.pages, kind, pdf.sizes)
-    const extra: Partial<DocumentReport> = {}
+    const extra: Partial<DocumentReport> = { pages: pdf.numPages }
     if (kind === 'bank_statement') {
       if (!hasText) extra.note = 'This statement is a scan (no text layer), so its entries could not be read. Only the file checks ran. Ask for the bank\'s own PDF or CSV download.'
       else {
@@ -92,6 +92,7 @@ export async function checkDocument(file: UploadedFile, opts: ReadOptions): Prom
           const st = forensicTx(tx, badDates, opts.today)
           findings.push(...st.findings)
           extra.stats = st.stats
+          extra.transactions = tx
           extra.statementSummary = statementSummary(tx.length, tx[0].date, tx[tx.length - 1].date)
         } catch (e) { extra.note = `${(e as Error).message} Only the file checks ran.` }
       }

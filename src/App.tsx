@@ -51,6 +51,9 @@ const ExpensesReportPage = lazy(() => import('./pages/reports/ExpensesReportPage
 const CreditCheckPage = lazy(() => import('./pages/credit/CreditCheckPage').then((m) => ({ default: m.CreditCheckPage })))
 const CreditReportPage = lazy(() => import('./pages/credit/CreditReportPage').then((m) => ({ default: m.CreditReportPage })))
 const DocumentChecksPage = lazy(() => import('./pages/forensics/DocumentChecksPage').then((m) => ({ default: m.DocumentChecksPage })))
+const AssessmentListPage = lazy(() => import('./pages/assessments/AssessmentListPage').then((m) => ({ default: m.AssessmentListPage })))
+const AssessmentFormPage = lazy(() => import('./pages/assessments/AssessmentFormPage').then((m) => ({ default: m.AssessmentFormPage })))
+const AssessmentReportPage = lazy(() => import('./pages/assessments/AssessmentReportPage').then((m) => ({ default: m.AssessmentReportPage })))
 const AboutPage = lazy(() => import('./pages/public/PublicPages').then((m) => ({ default: m.AboutPage })))
 const PrivacyPage = lazy(() => import('./pages/public/PublicPages').then((m) => ({ default: m.PrivacyPage })))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
@@ -108,6 +111,10 @@ export default function App() {
             <Route path="/cash-ledger" element={<RequireRole module="capitalLedger"><CashLedgerPage /></RequireRole>} />
             <Route path="/credit-check" element={<RequireRole module="creditCheck"><CreditCheckPage /></RequireRole>} />
             <Route path="/credit-check/:customerId" element={<RequireRole module="creditCheck"><CreditReportPage /></RequireRole>} />
+            <Route path="/credit-assessments" element={<RequireRole module="creditAssessment"><AssessmentListPage /></RequireRole>} />
+            <Route path="/credit-assessments/new" element={<RequireRole module="creditAssessment" action="create"><AssessmentFormPage /></RequireRole>} />
+            <Route path="/credit-assessments/:id" element={<RequireRole module="creditAssessment"><AssessmentReportPage /></RequireRole>} />
+            <Route path="/credit-assessments/:id/edit" element={<RequireRole module="creditAssessment" action="update"><AssessmentFormPage /></RequireRole>} />
             <Route path="/document-checks" element={<RequireRole module="forensics"><DocumentChecksPage /></RequireRole>} />
             <Route path="/receipts" element={<RequireRole module="receipts"><ReceiptsPage /></RequireRole>} />
             <Route path="/receipts/:collectionId" element={<RequireRole module="receipts"><ReceiptPage /></RequireRole>} />

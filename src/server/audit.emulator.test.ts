@@ -5,6 +5,7 @@ import { getFirestore } from 'firebase-admin/firestore'
 import { adminApp, adminAuthForTests, clearEmulators, closeClients, seedUser } from '../test/emulator'
 import { COMMANDS, runCommand } from './router'
 import type { ServerContext } from './core'
+import { emptyAssessment } from '../domain/assessment/model'
 import type { AuditLogRow } from '../types/database.types'
 
 const clock = new Date('2027-02-10T06:00:00Z')
@@ -83,6 +84,8 @@ describe('every state-changing command writes an audit entry', () => {
     await run('markTaskHandled', 'reminder_tasks', { installmentId: dueInst, reason: 'settled outside the system' })
     await run('reopenTask', 'reminder_tasks', { installmentId: dueInst, reason: 'it was not settled' })
     await run('runReminderCheckNow', 'notifications', {})
+    const assessment = await run<{ id: string }>('saveCreditAssessment', 'credit_assessments', { requestId: rid(), report: { ...emptyAssessment('2027-02-10'), applicantName: 'Ravi' } })
+    await run('archiveCreditAssessment', 'credit_assessments', { assessmentId: assessment.id })
     await run('renumberCodes', 'settings', { confirm: 'RENUMBER', fingerprint: (await runCommand(ctx(), admin, 'previewRenumberCodes', {}) as { fingerprint: string }).fingerprint })
     await run('updateCalendarSettings', 'settings', { enabled: true, lookaheadDays: 14, completedPolicy: 'delete', eventTime: '09:30', eventMinutes: 30 })
     // Guard: a new command added to the router MUST be added above, or this fails.

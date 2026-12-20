@@ -3,6 +3,7 @@
 import { collection, doc, documentId, getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import { getDb } from '../lib/firebaseClient'
 import { DEFAULT_REMINDER_SETTINGS, type ReminderSettings } from '../domain/reminders'
+import type { CreditAssessmentRow } from '../domain/assessment/model'
 import type { ReminderSettingsRow, ReminderTaskRow, BusinessProfileRow, ScheduleRevisionRow, AuditLogRow, ProfileRow, CapitalPoolRow, CapitalTransactionRow, CollectionRow, CustomerRow, ExpenseCategoryRow, ExpenseRow, LoanInstallmentRow, LoanRow, ReceiptRow } from '../types/database.types'
 
 const live = <T extends { deleted_at?: string | null }>(rows: T[]) => rows.filter((r) => !r.deleted_at)
@@ -178,4 +179,16 @@ export async function listReminderTasks(installmentIds: string[]): Promise<Map<s
     snap.docs.forEach((d) => out.set(d.id, d.data() as ReminderTaskRow))
   }
   return out
+}
+
+/** Credit assessment reports (DB_Admin only), newest first. */
+export async function listCreditAssessments(): Promise<CreditAssessmentRow[]> {
+  const snap = await getDocs(query(collection(getDb(), 'credit_assessments'), where('deleted_at', '==', null)))
+  return snap.docs.map((d) => withId<CreditAssessmentRow>(d)).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+}
+
+export async function getCreditAssessment(id: string): Promise<CreditAssessmentRow | undefined> {
+  const snap = await getDoc(doc(getDb(), 'credit_assessments', id))
+  const row = snap.exists() ? withId<CreditAssessmentRow>(snap) : undefined
+  return row && !row.deleted_at ? row : undefined
 }

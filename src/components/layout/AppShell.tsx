@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'rea
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BRAND } from '../../config/brand'
 import { isTestSystem } from '../../config/env'
-import { useAuth } from '../../auth/AuthContext'
+import { ACT_AS_ROLES, useAuth } from '../../auth/AuthContext'
 import { can } from '../../auth/roles'
 import { Icon } from '../ui/Icon'
 import { Loading } from '../ui'
@@ -17,7 +17,7 @@ const ROLE_LABEL: Record<string, string> = { DB_Admin: 'DB Admin', Manager: 'Man
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
 
 export function AppShell() {
-  const { currentUser, role, logout } = useAuth()
+  const { currentUser, role, realRole, actingAs, setActingAs, logout } = useAuth()
   const { pathname } = useLocation()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === '1')
   const [navOpen, setNavOpen] = useState(false)
@@ -86,12 +86,29 @@ export function AppShell() {
             {menuOpen && (
               <div className="account-menu" role="menu">
                 <div className="account-menu-head"><span className="avatar">{initials(name)}</span><div><strong>{name}</strong><span>{currentUser?.username} · {ROLE_LABEL[role ?? ''] ?? role}</span></div></div>
+                {realRole === 'DB_Admin' && (
+                  <div className="menu-group" role="group" aria-label="View the app as">
+                    <span className="menu-group-label">View the app as (testing)</span>
+                    {(['DB_Admin', ...ACT_AS_ROLES] as const).map((r) => (
+                      <button key={r} type="button" role="menuitemradio" aria-checked={(actingAs ?? 'DB_Admin') === r} className={`menu-item${(actingAs ?? 'DB_Admin') === r ? ' active' : ''}`} onClick={() => { setActingAs(r === 'DB_Admin' ? null : r); setMenuOpen(false) }}>
+                        <Icon name={(actingAs ?? 'DB_Admin') === r ? 'checkCircle' : 'userCog'} size={16} />{r === 'DB_Admin' ? 'DB Admin (yourself)' : ROLE_LABEL[r]}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {installable && <button type="button" role="menuitem" className="menu-item" onClick={() => void promptInstall()}><Icon name="download" size={16} />Install app</button>}
                 <button type="button" role="menuitem" className="menu-item" onClick={() => void logout()}><Icon name="logout" size={16} />Sign out</button>
               </div>
             )}
           </div>
         </header>
+        {actingAs && (
+          <div className="act-as-banner no-print" role="status">
+            <Icon name="userCog" size={16} />
+            <span>You are viewing the app as <strong>{ROLE_LABEL[actingAs]}</strong>. Screens and actions follow that role's permissions.</span>
+            <button type="button" className="secondary" onClick={() => setActingAs(null)}>Back to DB Admin</button>
+          </div>
+        )}
         <main className="page"><ErrorBoundary key={pathname}><Suspense fallback={<Loading />}><Outlet /></Suspense></ErrorBoundary></main>
         <footer className="app-footer no-print">{BRAND.appName}</footer>
       </div>
