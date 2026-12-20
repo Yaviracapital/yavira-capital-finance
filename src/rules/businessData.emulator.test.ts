@@ -13,6 +13,7 @@ const M: UserRole[] = ['DB_Admin', 'Manager']
 const READ: Record<string, UserRole[]> = {
   customers: S, loans: S, loan_installments: S, collections: S, receipts: S, expense_categories: S, expenses: S, settings: S, reminder_tasks: S,
   capital_pools: M, capital_transactions: M, schedule_revisions: M, audit_logs: M,
+  credit_assessments: ['DB_Admin'],
 }
 
 beforeEach(async () => {

@@ -307,6 +307,12 @@ var CommandError = class extends Error {
     this.status = status;
   }
 };
+var ACT_AS_ROLES = ["Manager", "Staff"];
+function applyActAs(actor, actAs) {
+  if (actAs == null || actAs === "" || actAs === actor.role) return actor;
+  if (actor.role !== "DB_Admin" || !ACT_AS_ROLES.includes(actAs)) throw new CommandError("Not authorized: you cannot switch to that role.", 403);
+  return { ...actor, role: actAs, realRole: actor.role };
+}
 async function resolveActor(ctx, uid) {
   const snap = await ctx.db.collection("profiles").doc(uid).get();
   const profile = snap.data();
@@ -385,7 +391,263 @@ function writeAudit(tx, ctx, id, actor, action, module, recordId, oldData, newDa
     record_id: recordId,
     old_data: oldData === null || oldData === void 0 ? null : JSON.parse(JSON.stringify(oldData)),
     new_data: newData === null || newData === void 0 ? null : JSON.parse(JSON.stringify(newData)),
-    created_at: ctx.now().toISOString()
+    created_at: ctx.now().toISOString(),
+    // A DB_Admin testing as a lower role: the audit keeps who really did it and which role they were testing.
+    ...actor.realRole ? { acting_as: actor.role } : {}
+  });
+}
+
+// src/domain/assessment/model.ts
+var PROFILE_STATUS_LABEL = {
+  verified: "Verified",
+  consistent: "Consistent",
+  not_verified: "Not verified",
+  mismatch: "Mismatch",
+  unexplained: "Unexplained"
+};
+var DOC_STATUS_LABEL = { provided: "Provided", partial: "Partly provided", not_provided: "Not provided", not_applicable: "Not applicable" };
+var RECOMMENDATION_LABEL = {
+  recommended: "Recommended",
+  with_conditions: "Recommended with conditions",
+  further_verification: "Further verification required",
+  not_recommended: "Not recommended"
+};
+var RECOMMENDATIONS = Object.keys(RECOMMENDATION_LABEL);
+var SCORE_PARAMS = [
+  { key: "kyc", label: "Customer KYC & identity", max: 15 },
+  { key: "stability", label: "Business stability", max: 15 },
+  { key: "banking", label: "Banking behaviour", max: 20 },
+  { key: "income", label: "Income & profitability", max: 20 },
+  { key: "debt", label: "Existing debt & liabilities", max: 15 },
+  { key: "repayment", label: "Repayment capacity", max: 15 }
+];
+function emptyScores() {
+  return Object.fromEntries(SCORE_PARAMS.map((p) => [p.key, { points: null, indicative: null, basis: "" }]));
+}
+var AssessmentInputError = class extends Error {
+};
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function fail(msg) {
+  throw new AssessmentInputError(msg);
+}
+function text(o, key, max, label = key) {
+  const v = o[key];
+  if (v == null) return "";
+  if (typeof v !== "string") fail(`${label} must be text.`);
+  const t = v.trim();
+  if (t.length > max) fail(`${label} is too long (at most ${max} characters).`);
+  return t;
+}
+function oneOf(v, allowed, label) {
+  if (!allowed.includes(v)) fail(`Choose a valid ${label}.`);
+  return v;
+}
+function list(v, max, label, each) {
+  if (v == null) return [];
+  if (!Array.isArray(v)) fail(`${label} must be a list.`);
+  if (v.length > max) fail(`${label} has too many entries (at most ${max}).`);
+  return v.map(each);
+}
+var lines = (v, label, max = 30, len = 600) => list(v, max, label, (x) => {
+  if (typeof x !== "string") fail(`${label} must be text.`);
+  const t = x.trim();
+  if (t.length > len) fail(`An entry in ${label} is too long.`);
+  return t;
+}).filter(Boolean);
+function int(v, label, min = 0, max = 1e9) {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) fail(`${label} must be a whole number.`);
+  return v;
+}
+function num(v, label) {
+  if (typeof v !== "number" || !Number.isFinite(v)) fail(`${label} must be a number.`);
+  return v;
+}
+var MONEY_SIGNED = /^-?\d{1,15}\.\d{2}$/;
+function amt(v, label) {
+  if (typeof v !== "string" || !MONEY_SIGNED.test(v)) fail(`${label} must be an amount with 2 decimals.`);
+  return v;
+}
+var amtOrNull = (v, label) => v == null ? null : amt(v, label);
+var ISO = /^\d{4}-\d{2}-\d{2}$/;
+var MONTH = /^\d{4}-\d{2}$/;
+function party(v, label) {
+  if (!isObj(v)) fail(`${label} is invalid.`);
+  return { name: text(v, "name", 120, label), amount: amt(v.amount, label), count: int(v.count, label) };
+}
+function statement(v, i) {
+  const label = `Statement ${i + 1}`;
+  if (!isObj(v)) fail(`${label} is invalid.`);
+  const from = text(v, "from", 10, label), to = text(v, "to", 10, label);
+  if (!ISO.test(from) || !ISO.test(to)) fail(`${label} has an invalid period.`);
+  const t = isObj(v.totals) ? v.totals : fail(`${label} has no totals.`);
+  const b = isObj(v.bounces) ? v.bounces : fail(`${label} has no bounce counts.`);
+  return {
+    filename: text(v, "filename", 200, label),
+    from,
+    to,
+    entries: int(v.entries, label),
+    months: list(v.months, 36, `${label} months`, (m) => {
+      if (!isObj(m) || typeof m.month !== "string" || !MONTH.test(m.month)) fail(`${label} has an invalid month.`);
+      return { month: m.month, entries: int(m.entries, label), credits: amt(m.credits, label), debits: amt(m.debits, label), cashIn: amt(m.cashIn, label), emiOut: amt(m.emiOut, label), bounces: int(m.bounces, label), minBalance: amtOrNull(m.minBalance, label), closing: amtOrNull(m.closing, label) };
+    }),
+    totals: { credits: amt(t.credits, label), debits: amt(t.debits, label), cashIn: amt(t.cashIn, label), cashOut: amt(t.cashOut, label), emiOut: amt(t.emiOut, label) },
+    avgMonthlyCredits: amt(v.avgMonthlyCredits, label),
+    cashSharePct: num(v.cashSharePct, label),
+    bounces: { total: int(b.total, label), emi: int(b.emi, label), cheque: int(b.cheque, label), charges: int(b.charges, label) },
+    minBalance: amtOrNull(v.minBalance, label),
+    avgMonthEndBalance: amtOrNull(v.avgMonthEndBalance, label),
+    topPayers: list(v.topPayers, 10, label, (p) => party(p, label)),
+    topPayees: list(v.topPayees, 10, label, (p) => party(p, label)),
+    top3PayerSharePct: num(v.top3PayerSharePct, label),
+    financeFlows: list(v.financeFlows, 10, label, (p) => party(p, label))
+  };
+}
+function document(v, i) {
+  const label = `Document ${i + 1}`;
+  if (!isObj(v)) fail(`${label} is invalid.`);
+  return {
+    filename: text(v, "filename", 200, label),
+    kind: text(v, "kind", 40, label),
+    verdict: text(v, "verdict", 40, label),
+    pages: v.pages == null ? null : int(v.pages, label, 0, 1e5),
+    summary: text(v, "summary", 200, label) || null,
+    findings: list(v.findings, 40, `${label} findings`, (f) => {
+      if (!isObj(f)) fail(`${label} has an invalid finding.`);
+      return { level: oneOf(f.level, ["high", "medium", "low"], "finding level"), type: oneOf(f.type, ["authenticity", "risk"], "finding type"), title: text(f, "title", 300, label) };
+    })
+  };
+}
+function normaliseAssessment(raw) {
+  if (!isObj(raw)) fail("Invalid report.");
+  const applicantName = text(raw, "applicantName", 200, "Applicant name");
+  if (!applicantName) fail("Enter the applicant name.");
+  const reportDate = text(raw, "reportDate", 10, "Report date");
+  if (!ISO.test(reportDate)) fail("Enter a valid report date.");
+  const rawAmount = raw.loanAmount == null || raw.loanAmount === "" ? null : String(raw.loanAmount).trim();
+  if (rawAmount !== null && !/^\d{1,13}(\.\d{1,2})?$/.test(rawAmount)) fail("Enter the loan amount in rupees (at most 2 decimals), or leave it empty.");
+  const loanAmount = rawAmount === null ? null : toMoney(rawAmount);
+  if (loanAmount !== null && /^0+\.00$/.test(loanAmount)) fail("The loan amount must be more than zero, or leave it empty.");
+  const scoresRaw = isObj(raw.scores) ? raw.scores : {};
+  const scores = emptyScores();
+  for (const p of SCORE_PARAMS) {
+    const s = scoresRaw[p.key];
+    if (s == null) continue;
+    if (!isObj(s)) fail(`${p.label}: invalid score.`);
+    const points = s.points == null ? null : int(s.points, `${p.label} points`, 0, p.max);
+    const indicative = points != null || s.indicative == null ? null : int(s.indicative, `${p.label} indicative points`, 0, p.max);
+    scores[p.key] = { points, indicative, basis: text(s, "basis", 1e3, `${p.label} basis`) };
+  }
+  const customerId = raw.customerId == null || raw.customerId === "" ? null : text(raw, "customerId", 100, "Customer");
+  return {
+    customerId,
+    applicantName,
+    appliedAs: text(raw, "appliedAs", 200, "Applied as"),
+    constitution: text(raw, "constitution", 200, "Constitution"),
+    businessNature: text(raw, "businessNature", 300, "Business"),
+    address: text(raw, "address", 400, "Address"),
+    partners: text(raw, "partners", 400, "Owners / partners"),
+    loanAmount,
+    tenure: text(raw, "tenure", 100, "Tenure"),
+    purpose: text(raw, "purpose", 300, "Purpose"),
+    security: text(raw, "security", 300, "Security"),
+    reportDate,
+    status: oneOf(raw.status ?? "draft", ["draft", "final"], "status"),
+    profile: list(raw.profile, 40, "Customer profile", (v) => {
+      if (!isObj(v)) fail("Customer profile has an invalid row.");
+      return { item: text(v, "item", 120, "Profile item"), finding: text(v, "finding", 800, "Profile finding"), status: oneOf(v.status, Object.keys(PROFILE_STATUS_LABEL), "verification status"), source: text(v, "source", 300, "Profile source") };
+    }).filter((p) => p.item),
+    background: text(raw, "background", 4e3, "Background"),
+    checklist: list(raw.checklist, 40, "Document checklist", (v) => {
+      if (!isObj(v)) fail("Document checklist has an invalid row.");
+      return { label: text(v, "label", 200, "Checklist item"), status: oneOf(v.status, Object.keys(DOC_STATUS_LABEL), "document status"), note: text(v, "note", 300, "Checklist note") };
+    }).filter((c) => c.label),
+    documents: list(raw.documents, 60, "Documents checked", document),
+    statements: list(raw.statements, 12, "Statements", statement),
+    positives: lines(raw.positives, "Positive observations"),
+    negatives: lines(raw.negatives, "Negative observations"),
+    risks: list(raw.risks, 40, "Risk factors", (v) => {
+      if (!isObj(v)) fail("Risk factors has an invalid row.");
+      return { factor: text(v, "factor", 400, "Risk factor"), level: oneOf(v.level, ["HIGH", "MEDIUM", "LOW"], "risk level") };
+    }).filter((r) => r.factor),
+    liabilities: list(raw.liabilities, 40, "Liabilities", (v) => {
+      if (!isObj(v)) fail("Liabilities has an invalid row.");
+      return { lender: text(v, "lender", 200, "Lender"), amount: text(v, "amount", 100, "Loan amount"), outstanding: text(v, "outstanding", 100, "Outstanding"), emi: text(v, "emi", 100, "EMI"), frequency: text(v, "frequency", 60, "Frequency"), evidence: text(v, "evidence", 200, "Evidence") };
+    }).filter((l) => l.lender),
+    scores,
+    recommendation: raw.recommendation == null || raw.recommendation === "" ? null : oneOf(raw.recommendation, RECOMMENDATIONS, "recommendation"),
+    reasons: lines(raw.reasons, "Reasons", 8),
+    summary: text(raw, "summary", 3e3, "Summary"),
+    documentsRequired: lines(raw.documentsRequired, "Documents still required"),
+    questions: lines(raw.questions, "Questions for the customer"),
+    verifications: lines(raw.verifications, "Verifications"),
+    preparedBy: text(raw, "preparedBy", 120, "Prepared by"),
+    reviewedBy: text(raw, "reviewedBy", 120, "Reviewed by")
+  };
+}
+function finalProblems(a) {
+  const out = [];
+  if (!a.recommendation) out.push("Choose a recommendation.");
+  if (!a.summary) out.push("Write the summary (why).");
+  return out;
+}
+
+// src/server/assessments.ts
+var COLLECTION = "credit_assessments";
+var auditView = (r) => r && { applicantName: r.applicantName, customerId: r.customerId, loanAmount: r.loanAmount, status: r.status, recommendation: r.recommendation, scores: r.scores, reportDate: r.reportDate, version: r.version, deleted_at: r.deleted_at };
+function parse(raw) {
+  try {
+    const a = normaliseAssessment(raw);
+    if (a.status === "final") {
+      const problems = finalProblems(a);
+      if (problems.length) throw new CommandError(`To mark the report final: ${problems.join(" ")}`);
+    }
+    return a;
+  } catch (e) {
+    if (e instanceof AssessmentInputError) throw new CommandError(e.message);
+    throw e;
+  }
+}
+async function saveCreditAssessment(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const input = asObject(rawInput);
+  const reqId = requestId(input);
+  const report = parse(input.report);
+  const existingId = typeof input.assessmentId === "string" && input.assessmentId ? reqStr(input, "assessmentId", 120) : null;
+  const id = existingId ?? `ca_${reqId}`;
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection(COLLECTION).doc(id);
+    const [snap, customerSnap] = await Promise.all([tx.get(ref), report.customerId ? tx.get(ctx.db.collection("customers").doc(report.customerId)) : Promise.resolve(null)]);
+    const before = snap.exists ? { id, ...snap.data() } : null;
+    if (!existingId && before) return before;
+    if (existingId && (!before || before.deleted_at)) throw new CommandError("Report not found.", 404);
+    let customerName = null;
+    if (report.customerId) {
+      const c = customerSnap?.data();
+      if (!c || c.deleted_at) throw new CommandError("The linked customer was not found.");
+      customerName = c.name;
+    }
+    const now = ctx.now().toISOString();
+    const row = before ? { ...before, ...report, customerName, version: before.version + 1, updated_by: actor.uid, updated_by_name: actor.fullName, updated_at: now } : { id, ...report, customerName, version: 1, created_by: actor.uid, created_by_name: actor.fullName, created_at: now, updated_by: actor.uid, updated_by_name: actor.fullName, updated_at: now, deleted_at: null, deleted_by: null };
+    const { id: _omit, ...data } = row;
+    tx.set(ref, data);
+    if (before) writeAudit(tx, ctx, auditId(ctx, `aud_upd_${id}_v${row.version}`), actor, "update", COLLECTION, id, auditView(before), auditView(row));
+    else writeAudit(tx, ctx, `aud_${id}`, actor, "create", COLLECTION, id, null, auditView(row));
+    return row;
+  });
+}
+async function archiveCreditAssessment(ctx, actor, rawInput) {
+  requireRole(actor, ["DB_Admin"]);
+  const id = reqStr(asObject(rawInput), "assessmentId", 120);
+  return ctx.db.runTransaction(async (tx) => {
+    const ref = ctx.db.collection(COLLECTION).doc(id);
+    const snap = await tx.get(ref);
+    const before = snap.exists ? { id, ...snap.data() } : null;
+    if (!before) throw new CommandError("Report not found.", 404);
+    if (before.deleted_at) return { archived: true };
+    const now = ctx.now().toISOString();
+    tx.update(ref, { deleted_at: now, deleted_by: actor.uid, updated_at: now });
+    writeAudit(tx, ctx, `aud_del_${id}`, actor, "delete", COLLECTION, id, auditView(before), null);
+    return { archived: true };
   });
 }
 
@@ -571,8 +833,8 @@ function computeBusinessCash(transactions, poolId) {
   let total = new Decimal2(0);
   for (const t of transactions) {
     if (t.capital_pool_id !== poolId) continue;
-    const amt = toDecimal2(t.amount);
-    total = directionForCapitalTransactionType(t.type) === "in" ? total.plus(amt) : total.minus(amt);
+    const amt2 = toDecimal2(t.amount);
+    total = directionForCapitalTransactionType(t.type) === "in" ? total.plus(amt2) : total.minus(amt2);
   }
   return toMoney(total);
 }
@@ -588,9 +850,9 @@ function isValidAmount(value) {
   if (!/^\d+(\.\d{1,2})?$/.test(value.trim())) return false;
   return new Decimal3(value.trim()).greaterThan(0);
 }
-function validateScheduleLines(lines, totalRepayment) {
+function validateScheduleLines(lines2, totalRepayment) {
   const issues = [];
-  const ordered = [...lines].sort((a, b) => a.installmentNumber - b.installmentNumber);
+  const ordered = [...lines2].sort((a, b) => a.installmentNumber - b.installmentNumber);
   for (const line of ordered) {
     if (!isRealISODate(line.dueDate)) {
       issues.push({
@@ -644,8 +906,8 @@ function validateScheduleLines(lines, totalRepayment) {
   }
   return { ok: issues.length === 0, issues, scheduleTotal, totalRepayment: total, difference };
 }
-function splitScheduleAfterEdit(lines, loanAmount, interestAmount, storedLocked) {
-  const ordered = [...lines].sort((a, b) => a.installmentNumber - b.installmentNumber);
+function splitScheduleAfterEdit(lines2, loanAmount, interestAmount, storedLocked) {
+  const ordered = [...lines2].sort((a, b) => a.installmentNumber - b.installmentNumber);
   const lockedLines = ordered.filter((l) => l.locked);
   const editable = ordered.filter((l) => !l.locked);
   const lockedByNumber = new Map(storedLocked.map((c) => [c.installmentNumber, c]));
@@ -1278,7 +1540,7 @@ async function correctLoanSchedule(ctx, actor, rawInput) {
   const reqId = requestId(input);
   if (!Array.isArray(input.lines)) throw new CommandError("lines must be a list.");
   if (input.lines.length > BUSINESS.limits.maxInstallments) throw new CommandError(`A schedule can have at most ${BUSINESS.limits.maxInstallments} installments.`);
-  const lines = input.lines.map((raw) => {
+  const lines2 = input.lines.map((raw) => {
     const l = asObject(raw);
     return { installmentId: str(l, "installmentId", { max: 140 }), dueDate: isoDate(l, "dueDate"), amount: money(l, "amount") };
   });
@@ -1302,7 +1564,7 @@ async function correctLoanSchedule(ctx, actor, rawInput) {
     if (editable.length === 0) throw new CommandError("Every installment of this loan already has a payment, so there is nothing left to change.", 409);
     const editableIds = new Set(editable.map((i) => i.id));
     const seen = /* @__PURE__ */ new Set();
-    for (const l of lines) {
+    for (const l of lines2) {
       if (!l.installmentId) continue;
       if (seen.has(l.installmentId)) throw new CommandError("The same installment was listed twice.");
       seen.add(l.installmentId);
@@ -1314,7 +1576,7 @@ async function correctLoanSchedule(ctx, actor, rawInput) {
     if (penalised) throw new CommandError(`Installment ${penalised.installment_number} has a penalty recorded. Clear the penalty first, then remove it.`, 409);
     const planned = [
       ...locked.map((i) => ({ kind: "locked", inst: i, dueDate: i.due_date, amount: i.installment_amount })),
-      ...lines.map((l) => ({ kind: l.installmentId ? "edit" : "new", inst: l.installmentId ? byId.get(l.installmentId) : null, dueDate: l.dueDate, amount: l.amount }))
+      ...lines2.map((l) => ({ kind: l.installmentId ? "edit" : "new", inst: l.installmentId ? byId.get(l.installmentId) : null, dueDate: l.dueDate, amount: l.amount }))
     ].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || (a.kind === "locked" ? -1 : 1) - (b.kind === "locked" ? -1 : 1));
     if (planned.length < 1 || planned.length > BUSINESS.limits.maxInstallments) throw new CommandError(`A schedule needs between 1 and ${BUSINESS.limits.maxInstallments} installments.`);
     const draft = planned.map((p, i) => ({ installmentNumber: i + 1, dueDate: p.dueDate, installmentAmount: p.amount, locked: p.kind === "locked" }));
@@ -1990,7 +2252,8 @@ var BACKUP_COLLECTIONS = [
   "counters",
   "client_errors",
   "reminder_tasks",
-  "notification_prefs"
+  "notification_prefs",
+  "credit_assessments"
 ];
 var PAGE = 400;
 async function exportCollectionPage(ctx, actor, rawInput) {
@@ -2155,7 +2418,7 @@ function parseRows(input, max) {
     return { index, values };
   });
 }
-var inChunks = (list, n = 30) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+var inChunks = (list2, n = 30) => Array.from({ length: Math.ceil(list2.length / n) }, (_, i) => list2.slice(i * n, i * n + n));
 async function importCustomers(ctx, actor, rawInput) {
   requireRole(actor, ["DB_Admin"]);
   const input = asObject(rawInput);
@@ -2456,10 +2719,10 @@ var REMINDER_TITLE = "Yavira Capital \u2013 Pending Collection Reminder";
 var PENDING_TASKS_URL = "/collections/pending";
 function buildReminderText(tasks) {
   const totals = taskTotals(tasks.map((t) => ({ pendingAmount: t.pendingAmount, status: "pending", partlyPaid: false })));
-  const lines = [`You have ${tasks.length} pending collection${tasks.length === 1 ? "" : "s"}.`];
-  if (tasks.length === 1) lines.push(`${tasks[0].loanCode}, installment ${tasks[0].installmentNumber}`);
-  lines.push(`Pending Amount: ${formatRupees(totals.amount)}`, "Tap to view pending collection tasks.");
-  return { title: REMINDER_TITLE, body: lines.join("\n"), count: tasks.length, amount: totals.amount };
+  const lines2 = [`You have ${tasks.length} pending collection${tasks.length === 1 ? "" : "s"}.`];
+  if (tasks.length === 1) lines2.push(`${tasks[0].loanCode}, installment ${tasks[0].installmentNumber}`);
+  lines2.push(`Pending Amount: ${formatRupees(totals.amount)}`, "Tap to view pending collection tasks.");
+  return { title: REMINDER_TITLE, body: lines2.join("\n"), count: tasks.length, amount: totals.amount };
 }
 var DEAD_TOKEN_CODES = /* @__PURE__ */ new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token", "messaging/invalid-argument", "messaging/mismatched-credential", "UNREGISTERED", "INVALID_ARGUMENT"]);
 var isDeadTokenError = (code) => !!code && DEAD_TOKEN_CODES.has(code);
@@ -2600,7 +2863,7 @@ async function runReminderSweep(ctx, trigger = "schedule") {
     const remindedTaskIds = /* @__PURE__ */ new Set();
     if (tasks.length) {
       const totals = taskTotals(tasks);
-      const text = buildReminderText(tasks);
+      const text2 = buildReminderText(tasks);
       for (const r of recipients) {
         const id = `rem_${slot.key}_${r.uid}`;
         const row = {
@@ -2629,7 +2892,7 @@ async function runReminderSweep(ctx, trigger = "schedule") {
           continue;
         }
         try {
-          const out = await deliver(ctx, r, { title: text.title, body: text.body, url: PENDING_TASKS_URL, tag: "yavira-pending-collections" });
+          const out = await deliver(ctx, r, { title: text2.title, body: text2.body, url: PENDING_TASKS_URL, tag: "yavira-pending-collections" });
           const ok = out.ok > 0;
           await ctx.db.collection("notification_log").doc(id).update({ status: ok ? "sent" : "failed", devices_ok: out.ok, devices_failed: out.failed, tokens_removed: out.removed, error: ok ? null : out.firstError ?? "no device accepted the message", finished_at: ctx.now().toISOString() });
           if (ok) {
@@ -2944,7 +3207,7 @@ function buildEventBody(input) {
   const { task, phase, settings, appUrl } = input;
   const status = phase === "collected" ? "Collected in full" : phase === "settled" ? "Settled: reminders stopped" : task.status === "overdue" ? `OVERDUE by ${task.daysOverdue} day${task.daysOverdue === 1 ? "" : "s"}${task.partlyPaid ? ", partly paid" : ""}` : task.partlyPaid ? "Partly paid" : "Due";
   const title = phase === "collected" ? `\u2714 Collected \u2013 ${EVENT_TITLE}` : phase === "settled" ? `\u2714 Settled \u2013 ${EVENT_TITLE}` : EVENT_TITLE;
-  const lines = [
+  const lines2 = [
     `Customer: ${task.customerName}`,
     `Customer ID: ${task.customerCode}`,
     `Loan reference: ${task.loanCode}`,
@@ -2962,7 +3225,7 @@ function buildEventBody(input) {
   const startTime = settings.eventTime;
   return {
     summary: title,
-    description: lines.join("\n"),
+    description: lines2.join("\n"),
     start: { dateTime: `${task.dueDate}T${startTime}:00`, timeZone: BUSINESS.locale.timeZone },
     end: { dateTime: `${task.dueDate}T${addMinutes(startTime, settings.eventMinutes)}:00`, timeZone: BUSINESS.locale.timeZone },
     reminders: { useDefault: false, overrides: input.reminderMinutes === null ? [] : [{ method: "popup", minutes: input.reminderMinutes }] },
@@ -3065,7 +3328,7 @@ function createGoogleClient(config, doFetch = fetch) {
     const json = res.status === 204 ? {} : await readJson(res);
     return { status: res.status, json };
   }
-  const fail = (what, r) => {
+  const fail2 = (what, r) => {
     const reason = r.json?.error?.errors?.[0]?.reason ?? r.json?.error?.status ?? "";
     if (r.status === 401) throw new GoogleAuthError("Google rejected the access token.");
     if (r.status === 403 && /insufficient|forbidden|accessNotConfigured|notACalendarUser/i.test(`${reason}`)) throw new GoogleAuthError(`Google refused the calendar permission (${reason}).`);
@@ -3089,20 +3352,20 @@ function createGoogleClient(config, doFetch = fetch) {
       const r = await api(accessToken, "POST", "/calendars/primary/events?sendUpdates=none", event);
       if (r.status === 200 || r.status === 201) return "created";
       if (r.status === 409) return "exists";
-      return fail("Creating the calendar event", r);
+      return fail2("Creating the calendar event", r);
     },
     /** Updates (and un-deletes) an event. Returns false when Google has no such event any more. */
     async patchEvent(accessToken, id, patch) {
       const r = await api(accessToken, "PATCH", `/calendars/primary/events/${id}?sendUpdates=none`, patch);
       if (r.status === 200) return true;
       if (r.status === 404 || r.status === 410) return false;
-      return fail("Updating the calendar event", r);
+      return fail2("Updating the calendar event", r);
     },
     /** Deleting an event that is already gone counts as done. */
     async deleteEvent(accessToken, id) {
       const r = await api(accessToken, "DELETE", `/calendars/primary/events/${id}?sendUpdates=none`);
       if (r.status === 204 || r.status === 200 || r.status === 404 || r.status === 410) return;
-      fail("Deleting the calendar event", r);
+      fail2("Deleting the calendar event", r);
     }
   };
 }
@@ -3636,12 +3899,14 @@ var COMMANDS = {
   updateCalendarSettings,
   calendarOverview,
   previewRenumberCodes,
-  renumberCodes
+  renumberCodes,
+  saveCreditAssessment,
+  archiveCreditAssessment
 };
-async function runCommand(ctx, uid, name, input) {
+async function runCommand(ctx, uid, name, input, actAs) {
   const handler2 = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : void 0;
   if (!handler2) throw new CommandError(`Unknown command "${name}".`, 404);
-  const actor = await resolveActor(ctx, uid);
+  const actor = applyActAs(await resolveActor(ctx, uid), actAs);
   return handler2(ctx, actor, input);
 }
 
@@ -3661,7 +3926,9 @@ async function handleCommandRequest(req, deps) {
   const body = req.body;
   if (!body || typeof body !== "object" || typeof body.name !== "string") return { status: 400, json: { error: "Invalid request body." } };
   try {
-    return { status: 200, json: { result: await runCommand(deps.ctx, uid, body.name, body.input ?? {}) } };
+    const actAsHeader = req.headers["x-act-as-role"];
+    const actAs = Array.isArray(actAsHeader) ? actAsHeader[0] : actAsHeader;
+    return { status: 200, json: { result: await runCommand(deps.ctx, uid, body.name, body.input ?? {}, actAs ?? null) } };
   } catch (e) {
     if (e instanceof CommandError) return { status: e.status, json: { error: e.message } };
     deps.log?.("command failed", e);

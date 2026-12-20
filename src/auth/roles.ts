@@ -24,6 +24,8 @@ export type Module =
   | 'creditCheck'
   /** Document forensic checks (DB_Admin only, owner decision 2026-12-20). */
   | 'forensics'
+  /** Credit assessment reports (DB_Admin only, decision B-14). */
+  | 'creditAssessment'
 
 export type Action = 'view' | 'create' | 'update' | 'delete'
 
@@ -43,6 +45,7 @@ const PERMISSIONS: Record<Role, Partial<Record<Module, Action[]>>> = {
     capitalLedger: ['view', 'create'],
     creditCheck: ['view'],
     forensics: ['view'],
+    creditAssessment: ['view', 'create', 'update', 'delete'],
   },
   Manager: {
     customers: ['view', 'create', 'update'],

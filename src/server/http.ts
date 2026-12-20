@@ -34,7 +34,10 @@ export async function handleCommandRequest(req: CommandRequest, deps: HttpDeps):
   const body = req.body as { name?: unknown; input?: unknown } | null
   if (!body || typeof body !== 'object' || typeof body.name !== 'string') return { status: 400, json: { error: 'Invalid request body.' } }
   try {
-    return { status: 200, json: { result: await runCommand(deps.ctx, uid, body.name, body.input ?? {}) } }
+    // "View as" (testing): a DB_Admin may run a command as Manager or Staff. applyActAs refuses everyone else.
+    const actAsHeader = req.headers['x-act-as-role']
+    const actAs = Array.isArray(actAsHeader) ? actAsHeader[0] : actAsHeader
+    return { status: 200, json: { result: await runCommand(deps.ctx, uid, body.name, body.input ?? {}, actAs ?? null) } }
   } catch (e) {
     if (e instanceof CommandError) return { status: e.status, json: { error: e.message } }
     deps.log?.('command failed', e)

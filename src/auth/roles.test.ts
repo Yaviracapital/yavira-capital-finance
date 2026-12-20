@@ -3,7 +3,7 @@ import { can, type Module } from './roles'
 import { BUSINESS } from '../config/business'
 import type { UserRole } from '../types/database.types'
 
-const MODULES: Module[] = ['customers', 'loans', 'installments', 'collections', 'receipts', 'expenses', 'reports', 'users', 'settings', 'auditLogs', 'capitalPools', 'capitalLedger', 'creditCheck', 'forensics']
+const MODULES: Module[] = ['customers', 'loans', 'installments', 'collections', 'receipts', 'expenses', 'reports', 'users', 'settings', 'auditLogs', 'capitalPools', 'capitalLedger', 'creditCheck', 'forensics', 'creditAssessment']
 
 describe('role matrix (decisions E-1, E-2)', () => {
   it('has exactly the three decided roles', () => {
@@ -39,7 +39,7 @@ describe('role matrix (decisions E-1, E-2)', () => {
   })
 
   it('only DB_Admin sees the credit-check analyser and the document checks', () => {
-    for (const m of ['creditCheck', 'forensics'] as Module[]) {
+    for (const m of ['creditCheck', 'forensics', 'creditAssessment'] as Module[]) {
       expect(can('DB_Admin', m, 'view')).toBe(true)
       expect(can('Manager', m, 'view')).toBe(false)
       expect(can('Staff', m, 'view')).toBe(false)

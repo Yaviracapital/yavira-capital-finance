@@ -58,6 +58,8 @@ service cloud.firestore {
     match /capital_transactions/{id} { allow read: if isManagerOrAbove(); allow write: if false; }
     match /schedule_revisions/{id}   { allow read: if isManagerOrAbove(); allow write: if false; }
     match /audit_logs/{id}           { allow read: if isManagerOrAbove(); allow write: if false; }
+    // Credit assessment reports (bank-statement figures, KYC findings): DB_Admin only (decision B-14).
+    match /credit_assessments/{id}   { allow read: if isDbAdmin(); allow write: if false; }
 
     // Everything else (including `counters`): closed.
     match /{document=**} {

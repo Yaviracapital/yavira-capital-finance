@@ -1,7 +1,8 @@
 // The ONE entry point for every state-changing action. Browsers cannot write money-bearing collections directly
 // (firestore.rules denies all client writes except a user's own profile fields); they call a command by name, the
 // server resolves the caller's role from Firestore, runs the handler in a transaction and writes the audit entry.
-import { CommandError, resolveActor, type Actor, type ServerContext } from './core'
+import { archiveCreditAssessment, saveCreditAssessment } from './assessments'
+import { applyActAs, CommandError, resolveActor, type Actor, type ServerContext } from './core'
 import { createCustomer, deleteCustomer, updateCustomer } from './customers'
 import { createLoan, deleteLoan } from './loans'
 import { recordCollection, reverseCollection } from './collections'
@@ -73,11 +74,13 @@ export const COMMANDS: Record<string, Handler> = {
   calendarOverview,
   previewRenumberCodes,
   renumberCodes,
+  saveCreditAssessment,
+  archiveCreditAssessment,
 }
 
-export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown): Promise<unknown> {
+export async function runCommand(ctx: ServerContext, uid: string, name: string, input: unknown, actAs?: string | null): Promise<unknown> {
   const handler = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined
   if (!handler) throw new CommandError(`Unknown command "${name}".`, 404)
-  const actor = await resolveActor(ctx, uid)
+  const actor = applyActAs(await resolveActor(ctx, uid), actAs)
   return handler(ctx, actor, input)
 }

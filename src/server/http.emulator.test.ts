@@ -2,7 +2,8 @@
 // from the Auth emulator. Also unit-checks the error mapping of the framework-agnostic handler.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { clearEmulators, closeClients, idTokenFor, seedUser } from '../test/emulator'
+import { adminApp, clearEmulators, closeClients, idTokenFor, seedUser } from '../test/emulator'
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore'
 import { handleCommandRequest } from './http'
 
 interface Captured { status: number; body: unknown; headers: Record<string, string> }
@@ -49,6 +50,30 @@ describe('POST /api/command (the bundled function)', () => {
     expect((denied.body as { error: string }).error).toMatch(/role does not permit/)
     const unknown = await callBundle('POST', { authorization: `Bearer ${staffToken}` }, { name: 'rm -rf', input: {} })
     expect(unknown.status).toBe(404)
+  })
+})
+
+describe('"View as" (x-act-as-role): a DB_Admin testing as a lower role', () => {
+  it('runs commands with the lower role, records it in the audit, and never raises anyone else', async () => {
+    await seedUser({ username: 'admin1', role: 'DB_Admin' })
+    const admin = await idTokenFor('admin1')
+    const asStaff = await callBundle('POST', { authorization: `Bearer ${admin}`, 'x-act-as-role': 'Staff' }, { name: 'createCustomer', input: { ...customer, requestId: 'http-req-0003-abcdef' } })
+    expect(asStaff.status).toBe(403)
+    expect((asStaff.body as { error: string }).error).toMatch(/role does not permit/)
+
+    const asManager = await callBundle('POST', { authorization: `Bearer ${admin}`, 'x-act-as-role': 'Manager' }, { name: 'createCustomer', input: { ...customer, requestId: 'http-req-0004-abcdef' } })
+    expect(asManager.status).toBe(200)
+    const audit = await getAdminFirestore(adminApp()).collection('audit_logs').where('module', '==', 'customers').get()
+    expect(audit.docs.map((d) => d.get('acting_as'))).toEqual(['Manager'])
+
+    // Only a DB_Admin may switch, and only downwards.
+    const staff = await idTokenFor('staff1')
+    const raise = await callBundle('POST', { authorization: `Bearer ${staff}`, 'x-act-as-role': 'DB_Admin' }, { name: 'createCustomer', input: { ...customer, requestId: 'http-req-0005-abcdef' } })
+    expect(raise.status).toBe(403)
+    const sideways = await callBundle('POST', { authorization: `Bearer ${await idTokenFor('manager1')}`, 'x-act-as-role': 'Staff' }, { name: 'createCustomer', input: { ...customer, requestId: 'http-req-0006-abcdef' } })
+    expect(sideways.status).toBe(403)
+    const junk = await callBundle('POST', { authorization: `Bearer ${admin}`, 'x-act-as-role': 'Owner' }, { name: 'createCustomer', input: { ...customer, requestId: 'http-req-0007-abcdef' } })
+    expect(junk.status).toBe(403)
   })
 })
 

@@ -6,6 +6,7 @@ import { BRAND } from '../config/brand'
 export const BACKUP_COLLECTION_NAMES = [
   'profiles', 'customers', 'loans', 'loan_installments', 'schedule_revisions', 'loan_consolidations', 'collections', 'receipts',
   'expense_categories', 'expenses', 'capital_pools', 'capital_transactions', 'audit_logs', 'settings', 'counters', 'client_errors', 'reminder_tasks', 'notification_prefs',
+  'credit_assessments',
 ] as const
 export const LAST_BACKUP_KEY = `${BRAND.storagePrefix}:last-backup`
 
