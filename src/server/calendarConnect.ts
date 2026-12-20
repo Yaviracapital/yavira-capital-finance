@@ -179,7 +179,9 @@ export async function calendarOverview(ctx: ServerContext, actor: Actor): Promis
   ])
   const counts = new Map<string, number>()
   events.docs.forEach((d) => { const e = d.data() as CalendarEventRow; if (e.state === 'open') counts.set(e.user_id, (counts.get(e.user_id) ?? 0) + 1) })
-  const profiles = new Map((await ctx.db.getAll(...conns.docs.map((d) => ctx.db.collection('profiles').doc(d.id)))).map((p) => [p.id, p.data() as ProfileRow | undefined]))
+  // getAll() refuses an empty list, so skip it until someone has connected.
+  const profileSnaps = conns.empty ? [] : await ctx.db.getAll(...conns.docs.map((d) => ctx.db.collection('profiles').doc(d.id)))
+  const profiles = new Map(profileSnaps.map((p) => [p.id, p.data() as ProfileRow | undefined]))
   return {
     connections: conns.docs.map((d) => { const c = d.data() as CalendarConnectionRow; const p = profiles.get(d.id); return { userId: d.id, userName: p?.full_name ?? 'Unknown user', role: p?.role ?? '', email: c.google_email, status: c.status, autoSync: c.auto_sync, events: counts.get(d.id) ?? 0, lastSuccessAt: c.last_success_at, lastError: c.last_error } }),
     logs: logs.docs.map((d) => ({ id: d.id, ...(d.data() as CalendarSyncLogRow) })),
