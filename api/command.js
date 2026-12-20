@@ -3474,7 +3474,8 @@ async function calendarOverview(ctx, actor) {
     const e = d.data();
     if (e.state === "open") counts.set(e.user_id, (counts.get(e.user_id) ?? 0) + 1);
   });
-  const profiles = new Map((await ctx.db.getAll(...conns.docs.map((d) => ctx.db.collection("profiles").doc(d.id)))).map((p) => [p.id, p.data()]));
+  const profileSnaps = conns.empty ? [] : await ctx.db.getAll(...conns.docs.map((d) => ctx.db.collection("profiles").doc(d.id)));
+  const profiles = new Map(profileSnaps.map((p) => [p.id, p.data()]));
   return {
     connections: conns.docs.map((d) => {
       const c = d.data();

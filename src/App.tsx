@@ -50,6 +50,7 @@ const CollectionSummaryPage = lazy(() => import('./pages/reports/CollectionSumma
 const ExpensesReportPage = lazy(() => import('./pages/reports/ExpensesReportPage').then((m) => ({ default: m.ExpensesReportPage })))
 const CreditCheckPage = lazy(() => import('./pages/credit/CreditCheckPage').then((m) => ({ default: m.CreditCheckPage })))
 const CreditReportPage = lazy(() => import('./pages/credit/CreditReportPage').then((m) => ({ default: m.CreditReportPage })))
+const DocumentChecksPage = lazy(() => import('./pages/forensics/DocumentChecksPage').then((m) => ({ default: m.DocumentChecksPage })))
 const AboutPage = lazy(() => import('./pages/public/PublicPages').then((m) => ({ default: m.AboutPage })))
 const PrivacyPage = lazy(() => import('./pages/public/PublicPages').then((m) => ({ default: m.PrivacyPage })))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
@@ -107,6 +108,7 @@ export default function App() {
             <Route path="/cash-ledger" element={<RequireRole module="capitalLedger"><CashLedgerPage /></RequireRole>} />
             <Route path="/credit-check" element={<RequireRole module="creditCheck"><CreditCheckPage /></RequireRole>} />
             <Route path="/credit-check/:customerId" element={<RequireRole module="creditCheck"><CreditReportPage /></RequireRole>} />
+            <Route path="/document-checks" element={<RequireRole module="forensics"><DocumentChecksPage /></RequireRole>} />
             <Route path="/receipts" element={<RequireRole module="receipts"><ReceiptsPage /></RequireRole>} />
             <Route path="/receipts/:collectionId" element={<RequireRole module="receipts"><ReceiptPage /></RequireRole>} />
             <Route path="*" element={<NotFoundPage />} />

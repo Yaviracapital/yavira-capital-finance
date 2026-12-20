@@ -41,6 +41,7 @@ export function CustomerDetailPage() {
           {can(role, 'loans', 'create') && <Link className="btn" to={`/loans/new?customer=${c.id}`}>New loan</Link>}
           <Link className="btn secondary" to={`/customers/${c.id}/statement`}>Statement</Link>
           {can(role, 'creditCheck', 'view') && <Link className="btn secondary" to={`/credit-check/${c.id}`}>Credit check</Link>}
+          {can(role, 'forensics', 'view') && <Link className="btn secondary" to={`/document-checks?customer=${c.id}`}>Document checks</Link>}
           {can(role, 'loans', 'delete') && liveLoans.some((l) => l.status === 'active' || l.status === 'overdue') && <Link className="btn secondary" to={`/loans/consolidate?customer=${c.id}`}>Consolidate / top up</Link>}
           {can(role, 'customers', 'update') && <Link className="btn secondary" to={`/customers/${c.id}/edit`}>Edit</Link>}
           {can(role, 'customers', 'delete') && <button type="button" className="secondary" onClick={() => void remove()}>Delete</button>}

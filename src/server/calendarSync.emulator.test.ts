@@ -589,6 +589,12 @@ describe('settings, preferences and reporting', () => {
     expect(o.logs.length).toBe(2)
     for (const u of [manager, staff]) expect((await failure(cmd(u, 'calendarOverview'))).status).toBe(403)
   })
+
+  it('the overview opens (empty) before anyone has connected Google Calendar', async () => {
+    // Production error 2026-12-20: Firestore.getAll() was called with no references and threw.
+    const o = await cmd<{ connections: unknown[]; logs: unknown[] }>(admin, 'calendarOverview')
+    expect(o).toEqual({ connections: [], logs: [] })
+  })
 })
 
 describe('10. the hourly push reminders keep working, independently', () => {
