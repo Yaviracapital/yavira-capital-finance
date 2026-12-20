@@ -9,6 +9,9 @@ import { validateScheduleLines } from '../../engine/scheduleEngine'
 import { sumMoney } from '../../engine/financialEngine'
 import { todayInBusinessZone } from '../../domain/businessDate'
 import { BackLink, cleanMoneyInput, ErrorNote, Field, Loading, Money, PageHeader, TableWrap } from '../../components/ui'
+import { useAuth } from '../../auth/AuthContext'
+import { can } from '../../auth/roles'
+import { CreditSummary } from '../credit/creditShared'
 import type { LoanRow, RepaymentFrequency } from '../../types/database.types'
 
 const FREQUENCY_LABEL: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', two_weeks: 'Every 2 weeks', monthly: 'Monthly', other: 'Other (custom days or fixed dates)' }
@@ -16,6 +19,7 @@ const FREQUENCY_LABEL: Record<string, string> = { daily: 'Daily', weekly: 'Weekl
 export function LoanFormPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const { role } = useAuth()
   const { data: customers, loading } = useAsyncData(listCustomers, [])
   const requestId = useRef(newRequestId()) // stays the same across retries of THIS loan
   const today = todayInBusinessZone()
@@ -99,6 +103,7 @@ export function LoanFormPage() {
           <Field label="Loan issue date" htmlFor="issueDate" required hint="The day the money was given"><input id="issueDate" type="date" value={v.issueDate} onChange={set('issueDate')} required /></Field>
           <Field label="First installment due" htmlFor="startDate" required><input id="startDate" type="date" value={v.startDate} onChange={set('startDate')} required /></Field>
         </div>
+        {v.customerId && can(role, 'creditCheck', 'view') && <CreditSummary customerId={v.customerId} />}
         <div className="form-section-title">Contact for this loan</div>
         <div className="form-grid">
           <Field label="Contact person" htmlFor="contactPerson"><input id="contactPerson" value={v.contactPerson} onChange={set('contactPerson')} /></Field>

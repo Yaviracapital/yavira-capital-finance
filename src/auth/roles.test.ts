@@ -3,7 +3,7 @@ import { can, type Module } from './roles'
 import { BUSINESS } from '../config/business'
 import type { UserRole } from '../types/database.types'
 
-const MODULES: Module[] = ['customers', 'loans', 'installments', 'collections', 'receipts', 'expenses', 'reports', 'users', 'settings', 'auditLogs', 'capitalPools', 'capitalLedger']
+const MODULES: Module[] = ['customers', 'loans', 'installments', 'collections', 'receipts', 'expenses', 'reports', 'users', 'settings', 'auditLogs', 'capitalPools', 'capitalLedger', 'creditCheck']
 
 describe('role matrix (decisions E-1, E-2)', () => {
   it('has exactly the three decided roles', () => {
@@ -36,6 +36,12 @@ describe('role matrix (decisions E-1, E-2)', () => {
     expect(can('Manager', 'settings', 'view')).toBe(false)
     expect(can('Manager', 'users', 'update')).toBe(false)
     expect(can('Manager', 'users', 'create')).toBe(true)
+  })
+
+  it('only DB_Admin sees the credit-check analyser', () => {
+    expect(can('DB_Admin', 'creditCheck', 'view')).toBe(true)
+    expect(can('Manager', 'creditCheck', 'view')).toBe(false)
+    expect(can('Staff', 'creditCheck', 'view')).toBe(false)
   })
 
   it('fails closed for a missing, legacy or unknown role (including the removed Partner role)', () => {

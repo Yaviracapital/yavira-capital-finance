@@ -7,6 +7,7 @@ import { callCommand } from '../../lib/commandApi'
 import { BackLink, ErrorNote, Loading, Money, PageHeader, StatusBadge, TableEmpty, TableWrap, useDialogs } from '../../components/ui'
 import { formatDateDMY } from '../../utils/date'
 import { useState } from 'react'
+import { CreditSummary } from '../credit/creditShared'
 
 export function CustomerDetailPage() {
   const { id = '' } = useParams()
@@ -39,12 +40,14 @@ export function CustomerDetailPage() {
         actions={<>
           {can(role, 'loans', 'create') && <Link className="btn" to={`/loans/new?customer=${c.id}`}>New loan</Link>}
           <Link className="btn secondary" to={`/customers/${c.id}/statement`}>Statement</Link>
+          {can(role, 'creditCheck', 'view') && <Link className="btn secondary" to={`/credit-check/${c.id}`}>Credit check</Link>}
           {can(role, 'loans', 'delete') && liveLoans.some((l) => l.status === 'active' || l.status === 'overdue') && <Link className="btn secondary" to={`/loans/consolidate?customer=${c.id}`}>Consolidate / top up</Link>}
           {can(role, 'customers', 'update') && <Link className="btn secondary" to={`/customers/${c.id}/edit`}>Edit</Link>}
           {can(role, 'customers', 'delete') && <button type="button" className="secondary" onClick={() => void remove()}>Delete</button>}
         </>}
       />
       <ErrorNote message={actionError} />
+      {can(role, 'creditCheck', 'view') && <CreditSummary customerId={c.id} />}
       <div className="card">
         <dl className="kv">
           <dt>Address</dt><dd>{[c.address, c.area, c.district, c.state].filter(Boolean).join(', ') || '—'}</dd>

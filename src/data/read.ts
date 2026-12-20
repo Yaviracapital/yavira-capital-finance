@@ -101,6 +101,12 @@ export async function listCollectionsBetween(from: string, to: string): Promise<
   return snap.docs.map((d) => withId<CollectionRow>(d))
 }
 
+/** Every installment of every loan (credit-check analyser: punctuality needs paid ones too). One read per installment document. */
+export async function listAllInstallments(): Promise<LoanInstallmentRow[]> {
+  const snap = await getDocs(collection(getDb(), 'loan_installments'))
+  return snap.docs.map((d) => withId<LoanInstallmentRow>(d))
+}
+
 export async function listInstallmentsForLoans(loanIds: string[]): Promise<LoanInstallmentRow[]> {
   const out: LoanInstallmentRow[] = []
   for (let i = 0; i < loanIds.length; i += 30) {

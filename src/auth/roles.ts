@@ -20,6 +20,8 @@ export type Module =
   | 'auditLogs'
   | 'capitalPools'
   | 'capitalLedger'
+  /** Credit-check analyser (DB_Admin only, owner decision 2026-12-20). */
+  | 'creditCheck'
 
 export type Action = 'view' | 'create' | 'update' | 'delete'
 
@@ -37,6 +39,7 @@ const PERMISSIONS: Record<Role, Partial<Record<Module, Action[]>>> = {
     auditLogs: ['view'],
     capitalPools: ['view', 'create', 'update'],
     capitalLedger: ['view', 'create'],
+    creditCheck: ['view'],
   },
   Manager: {
     customers: ['view', 'create', 'update'],
