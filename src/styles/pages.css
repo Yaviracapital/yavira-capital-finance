@@ -273,3 +273,57 @@ fieldset.plain legend { padding: 0; font-weight: 700; color: var(--plum); font-s
   .ca-band h1 { font-size: 18pt; }
   .ca-foot { display: none; }
 }
+
+/* ---------- EMI repayment schedule (borrower copy), reuses the .ca-report layout ---------- */
+.emi-edit textarea { width: 100%; }
+.emi-edit .checkbox-row { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
+.emi-eyebrow { margin-top: 1rem; }
+.emi-report .ca-band h1 { margin-top: 0.3rem; }
+.emi-report .ca-tiles strong { font-size: 1.35rem; white-space: nowrap; }
+.emi-alt { font-size: 0.95rem; font-weight: 700; }
+.emi-band-line { display: block; }
+.emi-ok { color: var(--tulsi, var(--ok)); }
+.emi-legend { display: flex; gap: 0.9rem; font-size: 0.72rem; color: var(--muted); }
+.emi-sw { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.3rem; vertical-align: -1px; }
+.emi-table td { vertical-align: middle; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.emi-table tbody tr.emi-row:nth-child(even) td { background: var(--surface-2); }
+.emi-table tr.emi-row td:first-child { border-left: 4px solid var(--plum); }
+.emi-no, .emi-day { color: var(--muted); }
+.emi-table th:nth-child(6), .emi-table th:nth-child(7) { width: 16%; }
+.emi-plum { --emi-tone: var(--plum); } .emi-marigold { --emi-tone: var(--marigold); } .emi-tulsi { --emi-tone: #2F6B4F; } .emi-terracotta { --emi-tone: var(--terracotta); }
+.emi-sw, .emi-table tr.emi-row.emi-plum td:first-child, .emi-table tr.emi-row.emi-marigold td:first-child, .emi-table tr.emi-row.emi-tulsi td:first-child, .emi-table tr.emi-row.emi-terracotta td:first-child { border-left-color: var(--emi-tone); }
+.emi-sw { background: var(--emi-tone); }
+.emi-table tr.ca-total td { background: var(--marigold-soft); border-top: 2px solid var(--plum); }
+.emi-foot-boxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 0.4rem 0 1rem; }
+.emi-foot-boxes .ca-box { background: var(--surface-2); }
+.emi-box-k { color: var(--plum) !important; margin-bottom: 0.4rem; }
+.emi-foot-boxes ul { margin: 0; padding-left: 1.1rem; } .emi-foot-boxes li { margin-bottom: 0.3rem; }
+.emi-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 2.4rem; }
+.emi-sign > div { border-top: 2px solid var(--plum); padding-top: 0.35rem; display: flex; flex-direction: column; font-size: 0.78rem; }
+.emi-sign span { color: var(--muted); }
+.emi-page-foot { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--line); padding: 0.6rem 1.5rem; font-size: 0.72rem; color: var(--muted); }
+.emi-page-foot strong { color: var(--plum); letter-spacing: 0.08em; }
+@media (max-width: 760px) { .emi-foot-boxes { grid-template-columns: 1fr; } }
+@media print {
+  .emi-foot-boxes { grid-template-columns: 1fr 1fr; break-inside: avoid; }
+  .emi-report .table.emi-table th, .emi-report .table.emi-table td { font-size: 9pt; padding: 5px 6px; }
+  .emi-table td, .emi-sw, .emi-foot-boxes .ca-box { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .emi-page-foot { padding: 0.4rem 0; }
+  .app:has(.emi-report), body:has(.emi-report) { background: #fff; }
+  .emi-report .ca-band { padding: 0.9rem 1.2rem 1rem; }
+  .emi-report .ca-band h1 { margin-bottom: 0.6rem; padding-bottom: 0.6rem; }
+  .emi-report .ca-sec { padding: 0.6rem 0 0.2rem; }
+  .emi-report .ca-tiles { margin-bottom: 0.3rem; gap: 0.5rem; }
+  .emi-report .ca-tiles > div { padding: 0.45rem 0.6rem; }
+  .emi-report .ca-tiles strong { font-size: 14pt; }
+  .emi-report .ca-tiles span:not(.ca-k) { font-size: 7.5pt; }
+  .emi-alt { font-size: 10pt; }
+  .emi-report .table.emi-table th, .emi-report .table.emi-table td { padding: 3px 6px; line-height: 1.25; }
+  .emi-report .ca-band h1 { font-size: 17pt; }
+  .emi-report .ca-band-grid span:not(.ca-k) { font-size: 7.5pt; }
+  .emi-foot-boxes .ca-box { padding: 0.5rem 0.7rem; font-size: 8.5pt; }
+  .emi-foot-boxes li { margin-bottom: 0.1rem; }
+  .emi-sign { margin-top: 1.4rem; }
+  .emi-foot-boxes { margin-bottom: 0.4rem; }
+}
+.emi-table td:nth-child(2), .emi-table td:nth-child(5) { white-space: nowrap; }
