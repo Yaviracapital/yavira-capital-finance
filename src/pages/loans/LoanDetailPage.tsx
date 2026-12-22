@@ -99,6 +99,7 @@ export function LoanDetailPage() {
         actions={<>
           <StatusBadge status={status} />
           <Link className="btn secondary no-print" to={`/loans/${loan.id}/statement`}>Statement</Link>
+          <Link className="btn secondary no-print" to={`/loans/${loan.id}/emi-schedule`}>EMI schedule</Link>
           <button type="button" className="secondary no-print" onClick={() => window.print()}>Print schedule</button>
           <button type="button" className="secondary no-print" onClick={shareLoan}>Send on WhatsApp</button>
           {can(role, 'loans', 'update') && status !== 'closed' && status !== 'consolidated' && installments.some((i) => !(i.status !== 'unpaid' || Number(i.amount_paid) > 0)) && <Link className="btn secondary no-print" to={`/loans/${loan.id}/correct-schedule`}>Correct schedule</Link>}
